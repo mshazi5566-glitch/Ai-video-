@@ -174,11 +174,16 @@ class VideoEditorEngine(private val context: Context) {
 
         try {
             suspendCancellableCoroutine<Unit> { cont ->
+                val progressHolder = ProgressHolder()
+                val poller = android.os.Handler(android.os.Looper.getMainLooper())
+                var tickRunnable: Runnable? = null
+
                 val transformer = Transformer.Builder(context)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            tickRunnable?.let { poller.removeCallbacks(it) }
                             onProgress(1f)
                             if (cont.isActive) cont.resume(Unit)
                         }
@@ -188,6 +193,7 @@ class VideoEditorEngine(private val context: Context) {
                             exportResult: ExportResult,
                             exportException: ExportException
                         ) {
+                            tickRunnable?.let { poller.removeCallbacks(it) }
                             if (cont.isActive) cont.resumeWithException(exportException)
                         }
                     })
@@ -195,8 +201,6 @@ class VideoEditorEngine(private val context: Context) {
 
                 transformer.start(composition, outFile.absolutePath)
 
-                val progressHolder = ProgressHolder()
-                val poller = android.os.Handler(android.os.Looper.getMainLooper())
                 val tick = object : Runnable {
                     override fun run() {
                         if (!cont.isActive) return
@@ -209,15 +213,21 @@ class VideoEditorEngine(private val context: Context) {
                         }
                     }
                 }
+                tickRunnable = tick
                 poller.postDelayed(tick, 250L)
 
                 cont.invokeOnCancellation {
-                    poller.removeCallbacks(tick)
+                    tickRunnable?.let { poller.removeCallbacks(it) }
                     transformer.cancel()
                 }
             }
 
             delay(50L)
+            if (!outFile.exists() || outFile.length() < 1024L) {
+                return@withContext Result.failure(
+                    IllegalStateException("Export produced an empty or incomplete MP4 file.")
+                )
+            }
             val exportedProbe = inspectFile(outFile)
             val honestLabel = buildHonestResolutionLabel(
                 requested = requestedResolution,

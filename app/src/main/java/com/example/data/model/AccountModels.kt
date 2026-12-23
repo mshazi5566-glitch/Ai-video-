@@ -111,8 +111,9 @@ data class CreditsPolicy(
         get() = spendingLimitUsd > 0.0 && estimatedSpendUsd >= spendingLimitUsd
 
     fun isUnlimitedFor(profile: UserProfile?): Boolean {
-        if (!unlimitedCreditsMode || emergencyShutdown || isBudgetExceeded) return false
-        return if (unlimitedAppliesToAll) true else (profile?.unlimitedEligible == true || profile?.isAdminRole == true)
+        if (emergencyShutdown || isBudgetExceeded) return false
+        if (profile?.isAdminRole == true || profile?.unlimitedEligible == true) return true
+        return unlimitedCreditsMode && unlimitedAppliesToAll
     }
 
     fun statusFor(profile: UserProfile?, requiredCredits: Long = 50L): FreeGenerationStatus = when {

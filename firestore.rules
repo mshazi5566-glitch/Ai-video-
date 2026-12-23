@@ -190,7 +190,7 @@ service cloud.firestore {
                        incoming().totalCreditsSpent == 0 &&
                        incoming().completedVideosCount == 0 &&
                        incoming().downloadCount == 0 &&
-                       incoming().unlimitedEligible == false;
+                       incoming().unlimitedEligible == isAdmin();
 
       // Owner updates: can update display metadata, counters (+1), or STRICTLY deduct credits
       // matching a real video generation cost (never increase balance or alter role/unlimitedEligible!).

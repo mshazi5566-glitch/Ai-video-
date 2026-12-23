@@ -13,8 +13,13 @@ import com.example.data.ai.VeoHttpException
 import com.example.data.ai.VeoReferencePayload
 import com.example.data.ai.VeoVideoService
 import com.example.data.firebase.AccountRepository
+import com.example.data.firebase.AppCheckProbeResult
+import com.example.data.firebase.AuthProbeResult
 import com.example.data.firebase.ChargeOutcome
 import com.example.data.firebase.ProjectRepository
+import com.example.data.firebase.clearSavedDebugToken
+import com.example.data.firebase.probeAppCheckToken
+import com.example.data.firebase.probeFirebaseAuth
 import com.example.data.media.ReferenceImageManager
 import com.example.data.media.VideoEditorEngine
 import com.example.data.model.ApiSessionStats
@@ -111,8 +116,13 @@ data class GenerationProgressState(
 data class ApiDiagnosticsState(
     val isTestingGemini: Boolean = false,
     val isTestingVeo: Boolean = false,
+    val isTestingAppCheck: Boolean = false,
+    val isTestingAuth: Boolean = false,
     val geminiResult: GeminiPingResult? = null,
     val veoResult: VeoConnectionTestResult? = null,
+    val appCheckResult: AppCheckProbeResult? = null,
+    val authResult: AuthProbeResult? = null,
+    val appCheckActionNotice: String? = null,
     val stats: ApiSessionStats = ApiSessionStats()
 )
 
@@ -548,6 +558,29 @@ class StudioViewModel(
             _apiState.update { it.copy(isTestingGemini = true) }
             val result = storyPlanner.testConnection()
             _apiState.update { it.copy(isTestingGemini = false, geminiResult = result) }
+        }
+    }
+
+    fun testAppCheckToken() {
+        if (_apiState.value.isTestingAppCheck) return
+        viewModelScope.launch {
+            _apiState.update { it.copy(isTestingAppCheck = true, appCheckActionNotice = null) }
+            val result = probeAppCheckToken(appContext, forceRefresh = true)
+            _apiState.update { it.copy(isTestingAppCheck = false, appCheckResult = result) }
+        }
+    }
+
+    fun clearAppCheckDebugToken() {
+        val message = clearSavedDebugToken(appContext)
+        _apiState.update { it.copy(appCheckActionNotice = message, appCheckResult = null) }
+    }
+
+    fun testFirebaseAuth() {
+        if (_apiState.value.isTestingAuth) return
+        viewModelScope.launch {
+            _apiState.update { it.copy(isTestingAuth = true) }
+            val result = probeFirebaseAuth()
+            _apiState.update { it.copy(isTestingAuth = false, authResult = result) }
         }
     }
 

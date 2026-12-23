@@ -328,6 +328,9 @@ fun StudioApp(
                             selectedVeoModel = formState.veoModel,
                             apiState = apiState,
                             onSelectVeoModel = viewModel::updateVeoModel,
+                            onTestAppCheck = viewModel::testAppCheckToken,
+                            onClearDebugToken = viewModel::clearAppCheckDebugToken,
+                            onTestAuth = viewModel::testFirebaseAuth,
                             onTestGemini = viewModel::testGeminiConnection,
                             onTestVeo = viewModel::testVeoConnection
                         )

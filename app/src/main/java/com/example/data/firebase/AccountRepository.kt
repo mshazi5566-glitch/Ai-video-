@@ -96,7 +96,7 @@ class AccountRepository(private val db: FirebaseFirestore) {
                     "totalCreditsSpent" to 0L,
                     "completedVideosCount" to 0L,
                     "downloadCount" to 0L,
-                    "unlimitedEligible" to false,
+                    "unlimitedEligible" to isCurrentUserAdmin(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                     "lastSignInAt" to FieldValue.serverTimestamp()
@@ -112,7 +112,8 @@ class AccountRepository(private val db: FirebaseFirestore) {
                         photoUrl = photoUrl,
                         role = role,
                         credits = starterGrant,
-                        lifetimeGrantedCredits = starterGrant
+                        lifetimeGrantedCredits = starterGrant,
+                        unlimitedEligible = isCurrentUserAdmin()
                     )
                 Result.success(created)
             } else {
@@ -123,11 +124,23 @@ class AccountRepository(private val db: FirebaseFirestore) {
                 user.displayName?.takeIf { it.isNotBlank() }?.let { updates["displayName"] = it.take(120) }
                 user.photoUrl?.toString()?.takeIf { it.isNotBlank() }?.let { updates["photoUrl"] = it.take(500) }
                 userDoc(uid).update(updates).await()
+                val alreadyUnlimited = snap.getBoolean("unlimitedEligible") == true
+                if (isCurrentUserAdmin() && !alreadyUnlimited) {
+                    userDoc(uid).update(
+                        mapOf(
+                            "unlimitedEligible" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
                 val existing = snap.toObject(
                     UserProfile::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: UserProfile(id = uid, userId = uid)
-                Result.success(existing)
+                val finalProfile = if (isCurrentUserAdmin()) {
+                    existing.copy(unlimitedEligible = true, role = "admin")
+                } else existing
+                Result.success(finalProfile)
             }
         } catch (e: CancellationException) {
             throw e

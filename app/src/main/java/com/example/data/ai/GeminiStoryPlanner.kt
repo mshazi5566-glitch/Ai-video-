@@ -186,7 +186,13 @@ class GeminiStoryPlanner {
     private fun formatActionableError(e: Exception): String {
         val raw = e.localizedMessage ?: e.message ?: "Gemini request failed."
         return if (raw.contains("app check", ignoreCase = true) || raw.contains("attestation", ignoreCase = true)) {
-            "$raw\nProvider: ${AppCheckStatus.activeProviderLabel}. Open the API tab to verify App Check. On a standalone debug APK, ensure Firebase App Check reCAPTCHA key or a registered debug token matches package com.aistudio.videocreator.kqzpmw."
+            buildString {
+                append(raw)
+                append("\nProvider: ${AppCheckStatus.activeProviderLabel}")
+                append("\nPackage: ${AppCheckStatus.packageId.ifBlank { "com.aistudio.videocreator.kqzpmw" }}")
+                if (AppCheckStatus.projectId.isNotBlank()) append(" · Project: ${AppCheckStatus.projectId}")
+                append("\nFix: Open the API tab → Test App Check Token. If a stale saved debug token is active, tap Clear Saved Debug Token and restart the app so reCAPTCHA App Check activates (or register the logcat DebugAppCheckProvider token in Firebase Console → App Check).")
+            }
         } else {
             raw
         }

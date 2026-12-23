@@ -587,6 +587,7 @@ private fun AdminControlsCard(
     var emergencyShutdown by remember(policy.emergencyShutdown) { mutableStateOf(policy.emergencyShutdown) }
     var starterText by remember(policy.starterCredits) { mutableStateOf(policy.starterCredits.toString()) }
     var budgetText by remember(policy.spendingLimitUsd) { mutableStateOf(String.format("%.2f", policy.spendingLimitUsd)) }
+    var userSearchQuery by remember { mutableStateOf("") }
 
     val aggregatedSpendUsd = globalTransactions.sumOf { it.estimatedCostUsd }
     val unlimitedRunsCount = globalTransactions.count { it.type == CreditTxType.UNLIMITED_RUN.name }
@@ -785,8 +786,33 @@ private fun AdminControlsCard(
                 color = AmberGold
             )
             Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = userSearchQuery,
+                onValueChange = { userSearchQuery = it.take(80) },
+                label = { Text("Search username or email") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AmberGold,
+                    unfocusedBorderColor = StudioBorder,
+                    focusedContainerColor = StudioSurface,
+                    unfocusedContainerColor = StudioSurface
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_user_search_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            val trimmedQuery = userSearchQuery.trim()
+            val filteredUsers = if (trimmedQuery.isEmpty()) {
+                allUsers
+            } else {
+                allUsers.filter { usr ->
+                    usr.displayName.contains(trimmedQuery, ignoreCase = true) ||
+                        usr.email.contains(trimmedQuery, ignoreCase = true)
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                allUsers.take(15).forEach { usr ->
+                filteredUsers.take(25).forEach { usr ->
                     Surface(
                         color = StudioSurface,
                         shape = RoundedCornerShape(12.dp),

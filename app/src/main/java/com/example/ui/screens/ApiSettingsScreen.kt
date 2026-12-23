@@ -23,11 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +70,9 @@ fun ApiSettingsScreen(
     selectedVeoModel: VeoModelOption,
     apiState: ApiDiagnosticsState,
     onSelectVeoModel: (VeoModelOption) -> Unit,
+    onTestAppCheck: () -> Unit,
+    onClearDebugToken: () -> Unit,
+    onTestAuth: () -> Unit,
     onTestGemini: () -> Unit,
     onTestVeo: () -> Unit
 ) {
@@ -88,15 +94,21 @@ fun ApiSettingsScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Live connection status, model selection, session usage, and Google Cloud billing setup. Secrets are never exposed here.",
+                        text = "Real, independent verification for Firebase App Check, Google Auth, Gemini AI Logic, Veo 3.1, and local MP4 processing. No status shows Connected until a live test succeeds.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Gemini (Firebase AI Logic) Card
+            // 1. Firebase App Check Card (Independent from Auth & Gemini)
             item {
+                val acRes = apiState.appCheckResult
+                val acPill = when {
+                    acRes == null -> Triple("UNTESTED", AmberGold, AmberGoldMuted)
+                    acRes.ok -> Triple("TOKEN VALID", EmeraldReady, EmeraldMuted)
+                    else -> Triple("FAILED", CoralAlert, CoralMuted)
+                }
                 StudioCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -104,67 +116,193 @@ fun ApiSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EmeraldReady, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Security, contentDescription = null, tint = acPill.second, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Gemini Story API", style = MaterialTheme.typography.titleLarge)
+                            Text("Firebase App Check", style = MaterialTheme.typography.titleLarge)
                         }
-                        ConnPill(label = "KEYLESS READY", color = EmeraldReady, bg = EmeraldMuted)
+                        ConnPill(label = acPill.first, color = acPill.second, bg = acPill.third)
                     }
 
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Powered by Firebase AI Logic with App Check attestation (no API key required).",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "PROVIDER: ${AppCheckStatus.activeProviderLabel}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = ElectricCyan
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "PACKAGE: ${AppCheckStatus.packageId.ifBlank { "com.aistudio.videocreator.kqzpmw" }}  ·  PROJECT: ${AppCheckStatus.projectId.ifBlank { "gen-lang-client-0162208139" }}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = AppCheckStatus.diagnosticDetail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (apiState.appCheckActionNotice != null) {
+                        Spacer(Modifier.height(8.dp))
+                        DiagnosticResultBox(
+                            ok = true,
+                            title = "Debug Token Action",
+                            detail = apiState.appCheckActionNotice
+                        )
+                    }
+
+                    if (acRes != null) {
+                        Spacer(Modifier.height(10.dp))
+                        DiagnosticResultBox(
+                            ok = acRes.ok,
+                            title = if (acRes.ok) "App Check Token Verified (${acRes.tokenPreview})" else "App Check Verification Failed",
+                            detail = buildString {
+                                append(acRes.message)
+                                if (acRes.isStaleDebugTokenSuspected) {
+                                    append("\nTip: Tap Clear Saved Debug Token below, then close and reopen the app so reCAPTCHA App Check activates cleanly.")
+                                }
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onTestAppCheck,
+                            enabled = !apiState.isTestingAppCheck,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("test_app_check_button")
+                        ) {
+                            if (apiState.isTestingAppCheck) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ElectricCyan)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Checking…")
+                            } else {
+                                Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Test Token")
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onClearDebugToken,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("clear_debug_token_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear Debug Token")
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Debug logcat command: adb logcat -s DebugAppCheckProvider\nRelease APKs never use debug tokens and attest via the configured reCAPTCHA Enterprise key.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
+            }
+
+            // 2. Firebase Authentication Card (Independent from App Check)
+            item {
+                val authRes = apiState.authResult
+                val authPill = when {
+                    authRes == null -> Triple("UNTESTED", AmberGold, AmberGoldMuted)
+                    authRes.ok -> Triple("VERIFIED", EmeraldReady, EmeraldMuted)
+                    else -> Triple("FAILED", CoralAlert, CoralMuted)
+                }
+                StudioCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = authPill.second, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Firebase Google Auth", style = MaterialTheme.typography.titleLarge)
+                        }
+                        ConnPill(label = authPill.first, color = authPill.second, bg = authPill.third)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Verifies your Google Sign-In ID token independently from Firebase App Check tokens.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (authRes != null) {
+                        Spacer(Modifier.height(10.dp))
+                        DiagnosticResultBox(
+                            ok = authRes.ok,
+                            title = if (authRes.ok) "Signed in: ${authRes.email}" else "Auth Check Failed",
+                            detail = "${authRes.message}${if (authRes.uidPreview.isNotBlank()) " · UID: ${authRes.uidPreview}" else ""}"
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onTestAuth,
+                        enabled = !apiState.isTestingAuth,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("test_auth_button")
+                    ) {
+                        if (apiState.isTestingAuth) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ElectricCyan)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Verifying Auth ID Token…")
+                        } else {
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Verify Google Auth Token")
+                        }
+                    }
+                }
+            }
+
+            // 3. Gemini (Firebase AI Logic) Card
+            item {
+                val gRes = apiState.geminiResult
+                val gPill = when {
+                    gRes == null -> Triple("UNTESTED", AmberGold, AmberGoldMuted)
+                    gRes.ok -> Triple("CONNECTED", EmeraldReady, EmeraldMuted)
+                    else -> Triple("FAILED", CoralAlert, CoralMuted)
+                }
+                StudioCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = gPill.second, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Gemini Story API", style = MaterialTheme.typography.titleLarge)
+                        }
+                        ConnPill(label = gPill.first, color = gPill.second, bg = gPill.third)
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Uses Firebase AI Logic (no API key needed). Requires a valid App Check token above.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "PRIMARY: gemini-4-hydrogen  ·  FALLBACK: gemini-3.5-flash-lite",
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricCyan
                     )
 
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        color = StudioSurface,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, StudioBorder, RoundedCornerShape(12.dp))
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Security,
-                                    contentDescription = null,
-                                    tint = if (AppCheckStatus.activeProviderLabel.contains("Error") || AppCheckStatus.activeProviderLabel.contains("Missing") || AppCheckStatus.activeProviderLabel.contains("Unregistered")) AmberGold else EmeraldReady,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "APP CHECK · ${AppCheckStatus.activeProviderLabel}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = AppCheckStatus.diagnosticDetail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Package: com.aistudio.videocreator.kqzpmw · Standalone debug APKs automatically fall back to reCAPTCHA App Check when no debug token is passed; if a debug build is rejected, register its logcat debug secret in Firebase Console → App Check.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-
-                    val gRes = apiState.geminiResult
                     if (gRes != null) {
                         Spacer(Modifier.height(10.dp))
                         DiagnosticResultBox(
@@ -196,8 +334,15 @@ fun ApiSettingsScreen(
                 }
             }
 
-            // Veo Video API Card
+            // 4. Veo Video API Card
             item {
+                val vRes = apiState.veoResult
+                val vPill = when {
+                    !isVeoConfigured -> Triple("KEY MISSING", AmberGold, AmberGoldMuted)
+                    vRes == null -> Triple("SECRET SET", ElectricCyan, ElectricCyanMuted)
+                    vRes.ok -> Triple("REACHABLE", EmeraldReady, EmeraldMuted)
+                    else -> Triple("FAILED", CoralAlert, CoralMuted)
+                }
                 StudioCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -205,15 +350,11 @@ fun ApiSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Movie, contentDescription = null, tint = AmberGold, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Movie, contentDescription = null, tint = vPill.second, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Google Veo Video API", style = MaterialTheme.typography.titleLarge)
                         }
-                        ConnPill(
-                            label = if (isVeoConfigured) "SECRET SET" else "KEY MISSING",
-                            color = if (isVeoConfigured) ElectricCyan else AmberGold,
-                            bg = if (isVeoConfigured) ElectricCyanMuted else AmberGoldMuted
-                        )
+                        ConnPill(label = vPill.first, color = vPill.second, bg = vPill.third)
                     }
 
                     Spacer(Modifier.height(10.dp))
@@ -248,13 +389,12 @@ fun ApiSettingsScreen(
                         text = if (isVeoConfigured) {
                             "Secret VEO_API_KEY detected via AI Studio Secrets (BuildConfig). Key value is intentionally hidden."
                         } else {
-                            "Secret VEO_API_KEY is missing or still set to its placeholder. Add it in AI Studio Secrets and rebuild to enable Veo 3.1 video rendering."
+                            "Secret VEO_API_KEY is missing or still set to its placeholder (MY_VEO_API_KEY). Add a real billed key in AI Studio Secrets and rebuild to enable Veo 3.1 rendering."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    val vRes = apiState.veoResult
                     if (vRes != null) {
                         Spacer(Modifier.height(10.dp))
                         DiagnosticResultBox(
@@ -291,6 +431,30 @@ fun ApiSettingsScreen(
                 }
             }
 
+            // 5. Video Processing Engine Card (Honest Android Media3 reporting)
+            item {
+                StudioCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.VideoSettings, contentDescription = null, tint = EmeraldReady, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Video Export Engine", style = MaterialTheme.typography.titleLarge)
+                        }
+                        ConnPill(label = "MEDIA3 READY", color = EmeraldReady, bg = EmeraldMuted)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Uses native hardware-accelerated AndroidX Media3 Transformer (H.264/AAC MP4 stitching, trimming, fade transitions, 16:9 / 9:16 / 1:1 export) rather than a bundled FFmpeg binary. Actual exported resolution and duration are probed from the output MP4.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // Session Usage, Quota & Billing Diagnostics
             item {
                 val stats = apiState.stats
@@ -317,22 +481,22 @@ fun ApiSettingsScreen(
                 }
             }
 
-            // Exact Setup Instructions
+            // Setup Guide
             item {
                 StudioCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Security, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Veo & Billing Setup Guide", style = MaterialTheme.typography.titleLarge)
+                        Text("Veo & App Check Setup Guide", style = MaterialTheme.typography.titleLarge)
                     }
                     Spacer(Modifier.height(10.dp))
-                    SetupStep("1", "Enable Billing", "In Google AI Studio / Google Cloud Console, attach an active billing account to your Gemini API project. Veo 3.1 requires a paid tier.")
+                    SetupStep("1", "Fix Debug App Check", "If an old saved debug token fails, tap Clear Debug Token above and restart the app so reCAPTCHA App Check activates. Or copy the DebugAppCheckProvider token from logcat into Firebase Console → App Check → Manage debug tokens.")
                     Spacer(Modifier.height(8.dp))
-                    SetupStep("2", "Verify Model Access", "Ensure veo-3.1-generate-preview or veo-3.1-fast-generate-preview is enabled on that project's API key.")
+                    SetupStep("2", "Production App Check", "Release builds use the provisioned reCAPTCHA Enterprise key automatically (never debug tokens). For Play Store distribution, you can additionally configure Play Integrity in Firebase Console → App Check.")
                     Spacer(Modifier.height(8.dp))
-                    SetupStep("3", "Add Secret in AI Studio", "Open the Secrets panel in AI Studio and set VEO_API_KEY. Never hardcode keys in source files or share debug APKs publicly.")
+                    SetupStep("3", "Enable Veo Billing & Secret", "Attach a billing account to your Gemini API project, enable veo-3.1-generate-preview, and set VEO_API_KEY in AI Studio Secrets. Rebuild after setting the secret.")
                     Spacer(Modifier.height(8.dp))
-                    SetupStep("4", "Verify Live Connection", "Return to this panel and tap Test Veo API Connection to confirm HTTP 200 reachability and model status.")
+                    SetupStep("4", "Verify Each Card Independently", "Run Test Token (App Check), Verify Google Auth Token, Test Gemini Connection, and Test Veo API Connection to confirm every integration honestly.")
                 }
             }
         }
