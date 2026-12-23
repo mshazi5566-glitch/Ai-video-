@@ -31,9 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
@@ -136,17 +139,22 @@ fun StudioCreateScreen(
     onImportImages: (List<Uri>, Boolean) -> Unit,
     onRemoveReferenceImage: (ReferenceImageItem) -> Unit,
     onAddCharacterProfile: (String, String, String, Uri?) -> Unit,
+    onUpdateCharacterProfile: (String, String, String, String) -> Unit,
     onRemoveCharacterProfile: (CharacterProfile) -> Unit,
+    onRemoveCharacterPhoto: (String) -> Unit,
+    onMoveCharacterUp: (String) -> Unit,
+    onMoveCharacterDown: (String) -> Unit,
     onAttachCharacterPhoto: (String, Uri) -> Unit,
     onOpenApiSettings: () -> Unit,
     onGenerateClick: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
     var showAddCharacterDialog by remember { mutableStateOf(false) }
+    var editingCharacter by remember { mutableStateOf<CharacterProfile?>(null) }
     var pendingCharacterPhotoId by remember { mutableStateOf<String?>(null) }
 
     val characterQuickPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(3)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
     ) { uris ->
         onImportImages(uris, true)
     }
@@ -334,17 +342,39 @@ fun StudioCreateScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Story Prompt",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Main Video Story Prompt",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = AmberGoldMuted,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "REQUIRED",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = AmberGold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "${form.prompt.length}/4000",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "This is the only required field. Everything below is optional with smart defaults.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Spacer(Modifier.height(10.dp))
 
@@ -411,11 +441,17 @@ fun StudioCreateScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Target Duration",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Target Duration",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OptionalTag()
+                        }
                         Text(
                             text = "EXACT MP4 TRIM",
                             style = MaterialTheme.typography.labelSmall,
@@ -532,16 +568,23 @@ fun StudioCreateScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Character Manager",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                OptionalTag()
+                            }
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Character Reference Manager",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Lock face, outfit, colors, and voice across every scene. Last frame of Scene N also guides Scene N+1 automatically.",
+                                text = "${form.characterProfiles.size}/20 characters · Flexible (0–20). Reorder to prioritize which photos fill Veo's top reference slots.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -550,12 +593,14 @@ fun StudioCreateScreen(
 
                     Spacer(Modifier.height(12.dp))
 
+                    val canAddMoreCharacters = form.characterProfiles.size < 20
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { showAddCharacterDialog = true },
+                            enabled = canAddMoreCharacters,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ElectricCyanMuted,
@@ -567,7 +612,11 @@ fun StudioCreateScreen(
                         ) {
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Add Character", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = if (canAddMoreCharacters) "Add Character" else "Max 20 Reached",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         OutlinedButton(
@@ -576,6 +625,7 @@ fun StudioCreateScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
+                            enabled = canAddMoreCharacters,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -587,11 +637,48 @@ fun StudioCreateScreen(
                         }
                     }
 
-                    if (form.characterProfiles.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            form.characterProfiles.forEach { profile ->
+                    Spacer(Modifier.height(12.dp))
+                    if (form.characterProfiles.isEmpty()) {
+                        Surface(
+                            color = StudioSurface,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, StudioBorder, RoundedCornerShape(14.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(18.dp)
+                                )
+                                Text(
+                                    text = "No characters added — Gemini will automatically create consistent characters from your story prompt. Add 1 to 20 characters anytime to lock names, outfits, voices, or photos.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        val photoIdsInVeoPriority = form.characterProfiles
+                            .filter { it.referenceImage != null }
+                            .take(2)
+                            .map { it.id }
+                            .toSet()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            form.characterProfiles.forEachIndexed { index, profile ->
                                 CharacterProfileCard(
+                                    index = index,
+                                    totalCount = form.characterProfiles.size,
+                                    isVeoPriorityRef = profile.id in photoIdsInVeoPriority,
                                     profile = profile,
                                     onAttachPhoto = {
                                         pendingCharacterPhotoId = profile.id
@@ -599,6 +686,9 @@ fun StudioCreateScreen(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
+                                    onEdit = { editingCharacter = profile },
+                                    onMoveUp = { onMoveCharacterUp(profile.id) },
+                                    onMoveDown = { onMoveCharacterDown(profile.id) },
                                     onRemove = { onRemoveCharacterProfile(profile) }
                                 )
                             }
@@ -639,19 +729,26 @@ fun StudioCreateScreen(
             // Production, Quality & Audio/Voice Settings Card
             item {
                 StudioCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = AmberGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Production & Audio Settings",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = AmberGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Production & Audio",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        OptionalTag()
                     }
 
                     Spacer(Modifier.height(14.dp))
@@ -931,12 +1028,36 @@ fun StudioCreateScreen(
     }
 
     if (showAddCharacterDialog) {
-        AddCharacterDialog(
+        CharacterEditorDialog(
+            existingProfile = null,
             defaultVoicePreset = form.voicePreset,
             onDismiss = { showAddCharacterDialog = false },
-            onSave = { name, traits, voice, photoUri ->
+            onSaveNew = { name, traits, voice, photoUri ->
                 showAddCharacterDialog = false
                 onAddCharacterProfile(name, traits, voice, photoUri)
+            },
+            onSaveExisting = { _, _, _, _, _ -> },
+            onRemoveExistingPhoto = {}
+        )
+    }
+
+    val activeEdit = editingCharacter
+    if (activeEdit != null) {
+        CharacterEditorDialog(
+            existingProfile = activeEdit,
+            defaultVoicePreset = form.voicePreset,
+            onDismiss = { editingCharacter = null },
+            onSaveNew = { _, _, _, _ -> },
+            onSaveExisting = { id, name, traits, voice, replacementUri ->
+                editingCharacter = null
+                onUpdateCharacterProfile(id, name, traits, voice)
+                if (replacementUri != null) {
+                    onAttachCharacterPhoto(id, replacementUri)
+                }
+            },
+            onRemoveExistingPhoto = { id ->
+                onRemoveCharacterPhoto(id)
+                editingCharacter = activeEdit.copy(referenceImage = null)
             }
         )
     }
@@ -975,9 +1096,31 @@ private fun WorkflowPipelineStrip() {
 }
 
 @Composable
+private fun OptionalTag() {
+    Surface(
+        color = StudioSurfaceHigh,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.border(1.dp, StudioBorder, RoundedCornerShape(50))
+    ) {
+        Text(
+            text = "OPTIONAL · AUTO",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
 private fun CharacterProfileCard(
+    index: Int,
+    totalCount: Int,
+    isVeoPriorityRef: Boolean,
     profile: CharacterProfile,
     onAttachPhoto: () -> Unit,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onRemove: () -> Unit
 ) {
     Surface(
@@ -985,87 +1128,184 @@ private fun CharacterProfileCard(
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(
+                1.dp,
+                if (isVeoPriorityRef) ElectricCyan.copy(alpha = 0.55f) else StudioBorder,
+                RoundedCornerShape(14.dp)
+            )
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val photo = profile.referenceImage
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(StudioSurfaceHigh)
-                    .border(1.dp, StudioBorder, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onAttachPhoto),
-                contentAlignment = Alignment.Center
-            ) {
-                if (photo != null && File(photo.localPath).exists()) {
-                    AsyncImage(
-                        model = File(photo.localPath),
-                        contentDescription = "${profile.name} reference photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = "Attach photo for ${profile.name}",
-                        tint = ElectricCyan,
-                        modifier = Modifier.size(22.dp)
-                    )
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val photo = profile.referenceImage
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(StudioSurfaceHigh)
+                        .border(1.dp, StudioBorder, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onAttachPhoto)
+                        .testTag("character_photo_${profile.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (photo != null && File(photo.localPath).exists()) {
+                        AsyncImage(
+                            model = File(photo.localPath),
+                            contentDescription = "Replace photo for ${profile.name}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Attach photo for ${profile.name}",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Add",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = profile.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (profile.visualTraits.isNotBlank()) {
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = if (isVeoPriorityRef) ElectricCyanMuted else StudioSurfaceHigh,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "#${index + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isVeoPriorityRef) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isVeoPriorityRef) {
+                            Surface(
+                                color = EmeraldMuted,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "VEO REF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldReady,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (profile.visualTraits.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = profile.visualTraits,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = profile.visualTraits,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        text = "Voice: ${profile.voiceProfile}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricCyan
                     )
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "Voice: ${profile.voiceProfile}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ElectricCyan
-                )
             }
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.testTag("remove_character_${profile.id}")
+
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove ${profile.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = if (profile.referenceImage != null) "Tap photo to replace" else "Photo optional",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onMoveUp,
+                    enabled = index > 0,
+                    modifier = Modifier.testTag("move_character_up_${profile.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = "Move ${profile.name} up",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onMoveDown,
+                    enabled = index < totalCount - 1,
+                    modifier = Modifier.testTag("move_character_down_${profile.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDownward,
+                        contentDescription = "Move ${profile.name} down",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("edit_character_${profile.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit ${profile.name}",
+                        tint = AmberGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.testTag("remove_character_${profile.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Remove ${profile.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AddCharacterDialog(
+private fun CharacterEditorDialog(
+    existingProfile: CharacterProfile?,
     defaultVoicePreset: VoicePreset,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Uri?) -> Unit
+    onSaveNew: (String, String, String, Uri?) -> Unit,
+    onSaveExisting: (String, String, String, String, Uri?) -> Unit,
+    onRemoveExistingPhoto: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var traits by remember { mutableStateOf("") }
-    var selectedVoice by remember { mutableStateOf(defaultVoicePreset.label) }
-    var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    val isEdit = existingProfile != null
+    var name by remember(existingProfile?.id) { mutableStateOf(existingProfile?.name.orEmpty()) }
+    var traits by remember(existingProfile?.id) { mutableStateOf(existingProfile?.visualTraits.orEmpty()) }
+    var selectedVoice by remember(existingProfile?.id) {
+        mutableStateOf(existingProfile?.voiceProfile ?: defaultVoicePreset.label)
+    }
+    var selectedPhotoUri by remember(existingProfile?.id) { mutableStateOf<Uri?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -1073,29 +1313,35 @@ private fun AddCharacterDialog(
         if (uri != null) selectedPhotoUri = uri
     }
 
+    val hasExistingPhoto = existingProfile?.referenceImage != null
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StudioSurface,
-        title = { Text("Add Character Profile") },
+        title = { Text(if (isEdit) "Edit Character Profile" else "Add Character Profile") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(40) },
-                    label = { Text("Character Name") },
+                    label = { Text("Character Name (Optional)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("character_name_input")
                 )
                 OutlinedTextField(
                     value = traits,
                     onValueChange = { traits = it.take(300) },
-                    label = { Text("Locked Appearance (face, outfit, colors)") },
+                    label = { Text("Description / Appearance (Optional)") },
                     minLines = 2,
                     maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("character_traits_input")
                 )
                 Text(
-                    text = "VOICE PROFILE",
+                    text = "VOICE PROFILE (OPTIONAL)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1121,7 +1367,23 @@ private fun AddCharacterDialog(
                 ) {
                     Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (selectedPhotoUri != null) "Photo Attached ✓" else "Attach Reference Photo (Optional)")
+                    Text(
+                        when {
+                            selectedPhotoUri != null -> "New Photo Selected ✓"
+                            hasExistingPhoto -> "Replace Reference Photo"
+                            else -> "Attach Reference Photo (Optional)"
+                        }
+                    )
+                }
+                if (isEdit && hasExistingPhoto && selectedPhotoUri == null) {
+                    TextButton(
+                        onClick = { onRemoveExistingPhoto(existingProfile.id) },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Remove Current Photo")
+                    }
                 }
             }
         },
@@ -1132,10 +1394,17 @@ private fun AddCharacterDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, traits, selectedVoice, selectedPhotoUri) },
-                colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianBg)
+                onClick = {
+                    if (existingProfile != null) {
+                        onSaveExisting(existingProfile.id, name, traits, selectedVoice, selectedPhotoUri)
+                    } else {
+                        onSaveNew(name, traits, selectedVoice, selectedPhotoUri)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianBg),
+                modifier = Modifier.testTag("save_character_dialog_button")
             ) {
-                Text("Save Character")
+                Text(if (isEdit) "Save Changes" else "Save Character")
             }
         }
     )

@@ -383,11 +383,16 @@ class StudioViewModel(
         _progressState.update { it.copy(errorBanner = null, statusNotice = null) }
     }
 
-    // --- Character Reference Manager ---
+    // --- Flexible Character Reference Manager (0 to 20 characters, all optional) ---
+    companion object {
+        const val MAX_CHARACTER_PROFILES = 20
+        const val MAX_GEMINI_CHAR_BITMAPS = 6
+    }
+
     fun addCharacterProfile(name: String, traits: String, voiceProfile: String, photoUri: Uri?) {
         val current = _formState.value.characterProfiles
-        if (current.size >= 4) {
-            _progressState.update { it.copy(statusNotice = "Maximum 4 named characters per project.") }
+        if (current.size >= MAX_CHARACTER_PROFILES) {
+            _progressState.update { it.copy(statusNotice = "Maximum $MAX_CHARACTER_PROFILES characters per project.") }
             return
         }
         viewModelScope.launch {
@@ -406,10 +411,63 @@ class StudioViewModel(
         }
     }
 
+    fun updateCharacterProfile(profileId: String, name: String, traits: String, voiceProfile: String) {
+        _formState.update { state ->
+            state.copy(
+                characterProfiles = state.characterProfiles.map { existing ->
+                    if (existing.id == profileId) {
+                        existing.copy(
+                            name = name.trim().ifBlank { existing.name },
+                            visualTraits = traits.trim(),
+                            voiceProfile = voiceProfile.trim().ifBlank { existing.voiceProfile }
+                        )
+                    } else existing
+                }
+            )
+        }
+    }
+
     fun removeCharacterProfile(profile: CharacterProfile) {
         profile.referenceImage?.let { imageManager.deleteLocalCopy(it) }
         _formState.update { state ->
             state.copy(characterProfiles = state.characterProfiles.filterNot { it.id == profile.id })
+        }
+    }
+
+    fun removeCharacterPhoto(profileId: String) {
+        _formState.update { state ->
+            state.copy(
+                characterProfiles = state.characterProfiles.map { existing ->
+                    if (existing.id == profileId) {
+                        existing.referenceImage?.let { imageManager.deleteLocalCopy(it) }
+                        existing.copy(referenceImage = null)
+                    } else existing
+                }
+            )
+        }
+    }
+
+    fun moveCharacterUp(profileId: String) {
+        _formState.update { state ->
+            val list = state.characterProfiles.toMutableList()
+            val idx = list.indexOfFirst { it.id == profileId }
+            if (idx > 0) {
+                val item = list.removeAt(idx)
+                list.add(idx - 1, item)
+            }
+            state.copy(characterProfiles = list)
+        }
+    }
+
+    fun moveCharacterDown(profileId: String) {
+        _formState.update { state ->
+            val list = state.characterProfiles.toMutableList()
+            val idx = list.indexOfFirst { it.id == profileId }
+            if (idx >= 0 && idx < list.lastIndex) {
+                val item = list.removeAt(idx)
+                list.add(idx + 1, item)
+            }
+            state.copy(characterProfiles = list)
         }
     }
 
@@ -436,9 +494,9 @@ class StudioViewModel(
         if (isCharacter) {
             viewModelScope.launch {
                 val current = _formState.value.characterProfiles
-                val slotsLeft = (4 - current.size).coerceAtLeast(0)
+                val slotsLeft = (MAX_CHARACTER_PROFILES - current.size).coerceAtLeast(0)
                 if (slotsLeft == 0) {
-                    _progressState.update { it.copy(statusNotice = "Up to 4 character profiles supported.") }
+                    _progressState.update { it.copy(statusNotice = "Up to $MAX_CHARACTER_PROFILES character profiles supported.") }
                     return@launch
                 }
                 val newProfiles = mutableListOf<CharacterProfile>()
@@ -519,9 +577,9 @@ class StudioViewModel(
     fun startNewVideoGeneration() {
         val form = _formState.value
         val prompt = form.prompt.trim()
-        if (prompt.length < 10) {
+        if (prompt.isBlank()) {
             _progressState.update {
-                it.copy(errorBanner = "Enter a richer story prompt (at least 10 characters) to build your film.")
+                it.copy(errorBanner = "Please enter your Main Video Story Prompt to begin.")
             }
             return
         }
@@ -560,8 +618,11 @@ class StudioViewModel(
                 progress = 0.08f
             )
 
-            val charBitmaps = form.characterImages.mapNotNull { imageManager.loadBitmapForGemini(it) }
-            val sceneBitmaps = form.referenceImages.mapNotNull { imageManager.loadBitmapForGemini(it) }
+            // Prioritize top 6 character reference photos for Gemini multimodal vision (all up to 20 profiles are sent as text).
+            val charBitmaps = form.characterImages.take(MAX_GEMINI_CHAR_BITMAPS)
+                .mapNotNull { imageManager.loadBitmapForGemini(it) }
+            val sceneBitmaps = form.referenceImages.take(3)
+                .mapNotNull { imageManager.loadBitmapForGemini(it) }
             val slots = DurationPlanner.planSlots(
                 targetDurationSeconds = form.targetDuration.seconds,
                 requiresEightSecondClips = form.requiresEightSecondClips

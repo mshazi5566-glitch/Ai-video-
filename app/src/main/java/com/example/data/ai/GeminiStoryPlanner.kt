@@ -2,6 +2,7 @@ package com.example.data.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.firebase.AppCheckStatus
 import com.example.data.model.CharacterProfile
 import com.example.data.model.ClipSlot
 import com.example.data.model.MusicStyle
@@ -177,8 +178,17 @@ class GeminiStoryPlanner {
                 ok = false,
                 modelName = "gemini-4-hydrogen",
                 latencyMs = elapsed,
-                message = e.localizedMessage ?: "Gemini connection failed."
+                message = formatActionableError(e)
             )
+        }
+    }
+
+    private fun formatActionableError(e: Exception): String {
+        val raw = e.localizedMessage ?: e.message ?: "Gemini request failed."
+        return if (raw.contains("app check", ignoreCase = true) || raw.contains("attestation", ignoreCase = true)) {
+            "$raw\nProvider: ${AppCheckStatus.activeProviderLabel}. Open the API tab to verify App Check. On a standalone debug APK, ensure Firebase App Check reCAPTCHA key or a registered debug token matches package com.aistudio.videocreator.kqzpmw."
+        } else {
+            raw
         }
     }
 
@@ -222,14 +232,18 @@ class GeminiStoryPlanner {
                 appendLine("VOICE & DIALOGUE DIRECTION: ${voiceSetting.ifBlank { "Natural cinematic delivery" }}")
                 if (profileBlock.isNotBlank()) {
                     appendLine()
-                    appendLine("LOCKED USER CHARACTER PROFILES (MUST NEVER CHANGE BETWEEN SCENES):")
+                    appendLine("LOCKED USER CHARACTER PROFILES (${characterProfiles.size} defined — MUST NEVER CHANGE BETWEEN SCENES):")
                     appendLine(profileBlock)
+                } else {
+                    appendLine()
+                    appendLine("NO CHARACTER REFERENCES PROVIDED — AUTOMATIC AI CHARACTER CREATION:")
+                    appendLine("Identify every character needed to tell the user's story naturally. Invent vivid, distinct, memorable character designs (face, age, hair, body build, exact outfit & colors, accessories, voice) and lock them permanently in characterBible so they remain identical in every single scene.")
                 }
                 appendLine()
                 appendLine("CRITICAL CONTINUITY RULES:")
                 appendLine("1. Create an exact characterBible detailing face, age, hair, body shape, clothing colors, props, and consistent voice profile for every recurring character.")
                 if (characterBitmaps.isNotEmpty()) {
-                    appendLine("   Inspect the attached CHARACTER REFERENCE IMAGES carefully and lock their exact appearance, clothes, and colors into characterBible.")
+                    appendLine("   Inspect the attached CHARACTER REFERENCE IMAGES carefully and lock their exact appearance, clothes, and colors into characterBible. Prioritize these uploaded appearances over invented details.")
                 }
                 if (sceneBitmaps.isNotEmpty()) {
                     appendLine("   Inspect the attached SCENE/STYLE REFERENCE IMAGES carefully and lock their exact architecture, palette, and lighting mood into sceneContinuityBible.")
@@ -243,11 +257,11 @@ class GeminiStoryPlanner {
 
             val requestContent = content {
                 text(instructionText)
-                characterBitmaps.take(3).forEachIndexed { idx, bmp ->
+                characterBitmaps.take(6).forEachIndexed { idx, bmp ->
                     text("CHARACTER REFERENCE IMAGE ${idx + 1}:")
                     image(bmp)
                 }
-                sceneBitmaps.take(2).forEachIndexed { idx, bmp ->
+                sceneBitmaps.take(3).forEachIndexed { idx, bmp ->
                     text("SCENE / STYLE REFERENCE IMAGE ${idx + 1}:")
                     image(bmp)
                 }
@@ -338,7 +352,7 @@ class GeminiStoryPlanner {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Story planning failed", e)
-            Result.failure(e)
+            Result.failure(Exception(formatActionableError(e), e))
         }
     }
 }

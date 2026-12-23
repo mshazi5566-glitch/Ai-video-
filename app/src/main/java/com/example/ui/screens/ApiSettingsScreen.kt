@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.firebase.AppCheckStatus
 import com.example.data.model.VeoModelOption
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldMuted
@@ -122,6 +123,46 @@ fun ApiSettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricCyan
                     )
+
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = StudioSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, StudioBorder, RoundedCornerShape(12.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Security,
+                                    contentDescription = null,
+                                    tint = if (AppCheckStatus.activeProviderLabel.contains("Error") || AppCheckStatus.activeProviderLabel.contains("Missing") || AppCheckStatus.activeProviderLabel.contains("Unregistered")) AmberGold else EmeraldReady,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "APP CHECK · ${AppCheckStatus.activeProviderLabel}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = AppCheckStatus.diagnosticDetail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Package: com.aistudio.videocreator.kqzpmw · Standalone debug APKs automatically fall back to reCAPTCHA App Check when no debug token is passed; if a debug build is rejected, register its logcat debug secret in Firebase Console → App Check.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
 
                     val gRes = apiState.geminiResult
                     if (gRes != null) {
