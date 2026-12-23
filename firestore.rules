@@ -1,0 +1,178 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProjectStatus(status) {
+      return status in ['DRAFT', 'PLANNING', 'GENERATING', 'STITCHING', 'COMPLETED', 'PARTIAL_FAILED', 'FAILED'];
+    }
+
+    function isValidSceneStatus(status) {
+      return status in ['PLANNED', 'QUEUED', 'GENERATING', 'DOWNLOADING', 'COMPLETED', 'FAILED'];
+    }
+
+    function isValidVideoProject(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+             (!('storyArcSummary' in data) || (data.storyArcSummary is string && data.storyArcSummary.size() <= 2000)) &&
+             data.targetDurationSeconds is int && data.targetDurationSeconds in [10, 30, 60, 90, 120] &&
+             data.aspectRatio in ['16:9', '9:16', '1:1'] &&
+             data.resolution in ['720p', '1080p'] &&
+             data.videoStyle in ['3D Animation', 'Realistic', 'Cinematic', 'Cartoon', 'Comedy'] &&
+             data.audioEnabled is bool &&
+             (!('dialogueEnabled' in data) || data.dialogueEnabled is bool) &&
+             data.musicEnabled is bool &&
+             (!('sfxEnabled' in data) || data.sfxEnabled is bool) &&
+             (!('musicStyle' in data) || (data.musicStyle is string && data.musicStyle.size() <= 80)) &&
+             data.voiceSetting is string && data.voiceSetting.size() <= 200 &&
+             data.veoModel is string && data.veoModel.size() >= 1 && data.veoModel.size() <= 100 &&
+             data.characterBible is string && data.characterBible.size() <= 6000 &&
+             (!('characterProfilesSummary' in data) || (data.characterProfilesSummary is string && data.characterProfilesSummary.size() <= 4000)) &&
+             data.sceneContinuityBible is string && data.sceneContinuityBible.size() <= 4000 &&
+             isValidProjectStatus(data.status) &&
+             data.sceneCount is int && data.sceneCount >= 0 && data.sceneCount <= 40 &&
+             data.completedSceneCount is int && data.completedSceneCount >= 0 && data.completedSceneCount <= 40 &&
+             (!('referenceCount' in data) || (data.referenceCount is int && data.referenceCount >= 0 && data.referenceCount <= 10)) &&
+             (!('characterRefCount' in data) || (data.characterRefCount is int && data.characterRefCount >= 0 && data.characterRefCount <= 10)) &&
+             (!('exportedVideoPath' in data) || (data.exportedVideoPath is string && data.exportedVideoPath.size() <= 512)) &&
+             (!('exportedDurationMs' in data) || (data.exportedDurationMs is int && data.exportedDurationMs >= 0 && data.exportedDurationMs <= 200000)) &&
+             (!('exportedWidth' in data) || (data.exportedWidth is int && data.exportedWidth >= 0 && data.exportedWidth <= 8000)) &&
+             (!('exportedHeight' in data) || (data.exportedHeight is int && data.exportedHeight >= 0 && data.exportedHeight <= 8000)) &&
+             (!('sourceResolution' in data) || (data.sourceResolution is string && data.sourceResolution.size() <= 100)) &&
+             (!('exportedResolutionLabel' in data) || (data.exportedResolutionLabel is string && data.exportedResolutionLabel.size() <= 140)) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSceneClip(data, userId, projectId) {
+      return data.userId == userId &&
+             data.projectId == projectId &&
+             data.sceneIndex is int && data.sceneIndex >= 0 && data.sceneIndex <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.visualPrompt is string && data.visualPrompt.size() >= 1 && data.visualPrompt.size() <= 4000 &&
+             data.cameraMotion is string && data.cameraMotion.size() <= 400 &&
+             data.lightingNote is string && data.lightingNote.size() <= 400 &&
+             data.dialogueScript is string && data.dialogueScript.size() <= 1000 &&
+             (!('voiceProfile' in data) || (data.voiceProfile is string && data.voiceProfile.size() <= 120)) &&
+             data.audioCue is string && data.audioCue.size() <= 600 &&
+             data.clipDurationSeconds is int && data.clipDurationSeconds in [4, 6, 8] &&
+             data.trimEndMs is int && data.trimEndMs >= 500 && data.trimEndMs <= 10000 &&
+             data.transitionType is string && data.transitionType.size() <= 60 &&
+             isValidSceneStatus(data.status) &&
+             (!('operationName' in data) || (data.operationName is string && data.operationName.size() <= 512)) &&
+             (!('localVideoPath' in data) || (data.localVideoPath is string && data.localVideoPath.size() <= 512)) &&
+             (!('lastFramePath' in data) || (data.lastFramePath is string && data.lastFramePath.size() <= 512)) &&
+             (!('actualDurationMs' in data) || (data.actualDurationMs is int && data.actualDurationMs >= 0 && data.actualDurationMs <= 20000)) &&
+             (!('attemptCount' in data) || (data.attemptCount is int && data.attemptCount >= 0 && data.attemptCount <= 50)) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'prompt', 'targetDurationSeconds', 'aspectRatio',
+                         'resolution', 'videoStyle', 'audioEnabled', 'musicEnabled', 'voiceSetting',
+                         'veoModel', 'characterBible', 'sceneContinuityBible', 'status',
+                         'sceneCount', 'completedSceneCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
+                         'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
+                         'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
+                         'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
+                         'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
+                         'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
+                         'sourceResolution', 'exportedResolutionLabel', 'errorMessage',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVideoProject(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidVideoProject(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
+                         'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
+                         'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
+                         'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
+                         'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
+                         'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
+                         'sourceResolution', 'exportedResolutionLabel', 'errorMessage', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      match /scenes/{sceneId} {
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
+        allow list: if isOwner(userId) && isValidId(projectId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidId(sceneId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
+                           'cameraMotion', 'lightingNote', 'dialogueScript', 'audioCue',
+                           'clipDurationSeconds', 'trimEndMs', 'transitionType', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
+                           'cameraMotion', 'lightingNote', 'dialogueScript', 'voiceProfile',
+                           'audioCue', 'clipDurationSeconds', 'trimEndMs', 'transitionType',
+                           'status', 'operationName', 'localVideoPath', 'lastFramePath',
+                           'actualDurationMs', 'attemptCount', 'errorMessage', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSceneClip(incoming(), userId, projectId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidId(sceneId) &&
+                         isValidSceneClip(incoming(), userId, projectId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'visualPrompt', 'cameraMotion', 'lightingNote',
+                           'dialogueScript', 'voiceProfile', 'audioCue', 'clipDurationSeconds',
+                           'trimEndMs', 'transitionType', 'status', 'operationName', 'localVideoPath',
+                           'lastFramePath', 'actualDurationMs', 'attemptCount', 'errorMessage', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
+      }
+    }
+  }
+}

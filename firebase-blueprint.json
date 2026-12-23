@@ -1,0 +1,94 @@
+{
+  "entities": {
+    "VideoProject": {
+      "title": "VideoProject",
+      "description": "A multi-scene AI video project created from a single user prompt with story planning, consistency bibles, Veo generation settings, and honest MP4 export metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the project owner." },
+        "title": { "type": "string", "description": "Short project title generated from the prompt." },
+        "prompt": { "type": "string", "description": "Original user text prompt for the complete video." },
+        "storyArcSummary": { "type": "string", "description": "Optional Gemini narrative arc summary spanning the full film." },
+        "targetDurationSeconds": { "type": "integer", "description": "Exact requested final video duration in seconds (10, 30, 60, 90, or 120)." },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1"], "description": "Target output aspect ratio." },
+        "resolution": { "type": "string", "enum": ["720p", "1080p"], "description": "Target video resolution." },
+        "videoStyle": { "type": "string", "enum": ["3D Animation", "Realistic", "Cinematic", "Cartoon", "Comedy"], "description": "Visual filmmaking style." },
+        "audioEnabled": { "type": "boolean", "description": "Master native audio toggle." },
+        "dialogueEnabled": { "type": "boolean", "description": "Optional dialogue generation toggle." },
+        "musicEnabled": { "type": "boolean", "description": "Whether background music cues are enabled." },
+        "sfxEnabled": { "type": "boolean", "description": "Optional sound effects cues toggle." },
+        "musicStyle": { "type": "string", "description": "Optional selected background music style label." },
+        "voiceSetting": { "type": "string", "description": "Voice, tone, and dialogue direction." },
+        "veoModel": { "type": "string", "description": "Selected Veo model identifier." },
+        "characterBible": { "type": "string", "description": "Persistent character identity specification reused across every scene prompt." },
+        "characterProfilesSummary": { "type": "string", "description": "Optional summary of user-defined Character Reference Manager entries." },
+        "sceneContinuityBible": { "type": "string", "description": "Persistent environment, lighting, palette, and animation style continuity guide." },
+        "status": { "type": "string", "enum": ["DRAFT", "PLANNING", "GENERATING", "STITCHING", "COMPLETED", "PARTIAL_FAILED", "FAILED"], "description": "Current project workflow state." },
+        "sceneCount": { "type": "integer", "description": "Total planned scenes for the project." },
+        "completedSceneCount": { "type": "integer", "description": "Number of completed video clip scenes." },
+        "referenceCount": { "type": "integer", "description": "Count of uploaded general reference images." },
+        "characterRefCount": { "type": "integer", "description": "Count of uploaded character reference images." },
+        "exportedVideoPath": { "type": "string", "description": "Optional local path to the stitched final MP4." },
+        "exportedDurationMs": { "type": "integer", "description": "Optional exact measured duration of exported MP4 in milliseconds." },
+        "exportedWidth": { "type": "integer", "description": "Optional actual exported MP4 pixel width." },
+        "exportedHeight": { "type": "integer", "description": "Optional actual exported MP4 pixel height." },
+        "sourceResolution": { "type": "string", "description": "Optional measured native resolution of source clips." },
+        "exportedResolutionLabel": { "type": "string", "description": "Optional honest resolution readout label distinguishing native vs upscaled output." },
+        "errorMessage": { "type": "string", "description": "Optional latest error message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "title", "prompt", "targetDurationSeconds", "aspectRatio",
+        "resolution", "videoStyle", "audioEnabled", "musicEnabled", "voiceSetting",
+        "veoModel", "characterBible", "sceneContinuityBible", "status",
+        "sceneCount", "completedSceneCount", "createdAt", "updatedAt"
+      ]
+    },
+    "SceneClip": {
+      "title": "SceneClip",
+      "description": "An individual scene clip planned by Gemini and generated via Veo 3.1 as part of a continuous VideoProject.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "projectId": { "type": "string", "description": "Parent VideoProject document ID." },
+        "sceneIndex": { "type": "integer", "description": "Zero-based playback order index." },
+        "title": { "type": "string", "description": "Concise scene label." },
+        "visualPrompt": { "type": "string", "description": "Detailed Veo prompt embedding character and scene continuity cues." },
+        "cameraMotion": { "type": "string", "description": "Camera framing and movement direction." },
+        "lightingNote": { "type": "string", "description": "Lighting and color continuity guidance." },
+        "dialogueScript": { "type": "string", "description": "Spoken dialogue or narration for this clip." },
+        "voiceProfile": { "type": "string", "description": "Optional consistent voice profile used for this scene." },
+        "audioCue": { "type": "string", "description": "Ambient sound and background music cue." },
+        "clipDurationSeconds": { "type": "integer", "enum": [4, 6, 8], "description": "Requested Veo clip duration (4, 6, or 8 seconds)." },
+        "trimEndMs": { "type": "integer", "description": "Exact trim end point in milliseconds so combined clips equal target duration." },
+        "transitionType": { "type": "string", "description": "Transition style into next clip." },
+        "status": { "type": "string", "enum": ["PLANNED", "QUEUED", "GENERATING", "DOWNLOADING", "COMPLETED", "FAILED"], "description": "Current clip generation state." },
+        "operationName": { "type": "string", "description": "Optional Veo long-running operation resource name." },
+        "localVideoPath": { "type": "string", "description": "Optional local MP4 file path on device." },
+        "lastFramePath": { "type": "string", "description": "Optional local path to extracted final frame JPEG guiding next scene continuity." },
+        "actualDurationMs": { "type": "integer", "description": "Optional measured clip duration in milliseconds." },
+        "attemptCount": { "type": "integer", "description": "Optional count of generation attempts." },
+        "errorMessage": { "type": "string", "description": "Optional clip error message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "projectId", "sceneIndex", "title", "visualPrompt",
+        "cameraMotion", "lightingNote", "dialogueScript", "audioCue",
+        "clipDurationSeconds", "trimEndMs", "transitionType", "status",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/VideoProject" },
+      "description": "User-isolated collection of AI video projects."
+    },
+    "/users/{userId}/projects/{projectId}/scenes/{sceneId}": {
+      "schema": { "$ref": "#/entities/SceneClip" },
+      "description": "Ordered scene clips belonging to a user's video project."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Video Creator",
+  "description": "AI filmmaking studio for turning one prompt into multi-scene continuous videos with Gemini story planning, character consistency, Veo generation, and MP4 export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
