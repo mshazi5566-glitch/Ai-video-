@@ -303,6 +303,7 @@ fun StudioApp(
                             progress = progressState,
                             onRetryAllFailed = viewModel::retryAllFailedScenes,
                             onRetryScene = viewModel::retryOrRegenerateScene,
+                            onSwitchProjectModel = viewModel::switchActiveProjectModel,
                             onStitchExport = viewModel::stitchActiveProject,
                             onDownloadMp4 = viewModel::downloadFinalVideo,
                             onShareMp4 = {
@@ -332,7 +333,8 @@ fun StudioApp(
                             onClearDebugToken = viewModel::clearAppCheckDebugToken,
                             onTestAuth = viewModel::testFirebaseAuth,
                             onTestGemini = viewModel::testGeminiConnection,
-                            onTestVeo = viewModel::testVeoConnection
+                            onTestVeo = viewModel::testVeoConnection,
+                            onTestVeoClip = viewModel::testRealVeoClip
                         )
 
                         StudioTab.ACCOUNT -> AccountDashboardScreen(

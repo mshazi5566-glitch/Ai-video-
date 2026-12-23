@@ -49,8 +49,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.VeoVideoService
 import com.example.data.firebase.AppCheckStatus
 import com.example.data.model.VeoModelOption
+import com.example.ui.components.VideoPlayerCard
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldMuted
 import com.example.ui.theme.CoralAlert
@@ -74,7 +76,8 @@ fun ApiSettingsScreen(
     onClearDebugToken: () -> Unit,
     onTestAuth: () -> Unit,
     onTestGemini: () -> Unit,
-    onTestVeo: () -> Unit
+    onTestVeo: () -> Unit,
+    onTestVeoClip: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -334,11 +337,16 @@ fun ApiSettingsScreen(
                 }
             }
 
-            // 4. Veo Video API Card
+            // 4. Video Generation API Card (Gemini Omni 1.2 Flash / Legacy Veo)
             item {
                 val vRes = apiState.veoResult
+                val tcRes = apiState.veoTestClipResult
+                val isRetiredSelected = VeoVideoService.isRetiredVeoPreviewModel(selectedVeoModel.modelId)
                 val vPill = when {
                     !isVeoConfigured -> Triple("KEY MISSING", AmberGold, AmberGoldMuted)
+                    tcRes != null && tcRes.ok -> Triple("CLIP VERIFIED", EmeraldReady, EmeraldMuted)
+                    tcRes != null && !tcRes.ok -> Triple("CLIP FAILED", CoralAlert, CoralMuted)
+                    isRetiredSelected -> Triple("LEGACY MODEL", AmberGold, AmberGoldMuted)
                     vRes == null -> Triple("SECRET SET", ElectricCyan, ElectricCyanMuted)
                     vRes.ok -> Triple("REACHABLE", EmeraldReady, EmeraldMuted)
                     else -> Triple("FAILED", CoralAlert, CoralMuted)
@@ -349,10 +357,10 @@ fun ApiSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Movie, contentDescription = null, tint = vPill.second, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Google Veo Video API", style = MaterialTheme.typography.titleLarge)
+                            Text("Video Generation API", style = MaterialTheme.typography.titleLarge)
                         }
                         ConnPill(label = vPill.first, color = vPill.second, bg = vPill.third)
                     }
@@ -389,45 +397,101 @@ fun ApiSettingsScreen(
                         text = if (isVeoConfigured) {
                             "Secret VEO_API_KEY detected via AI Studio Secrets (BuildConfig). Key value is intentionally hidden."
                         } else {
-                            "Secret VEO_API_KEY is missing or still set to its placeholder (MY_VEO_API_KEY). Add a real billed key in AI Studio Secrets and rebuild to enable Veo 3.1 rendering."
+                            "Secret VEO_API_KEY is missing or still set to its placeholder (MY_VEO_API_KEY). Add a real billed Gemini API key in AI Studio Secrets and rebuild to enable video rendering."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    if (isRetiredSelected) {
+                        Spacer(Modifier.height(8.dp))
+                        DiagnosticResultBox(
+                            ok = false,
+                            title = "Retired Preview Model Selected (${selectedVeoModel.modelId})",
+                            detail = "Google shut down Veo 3.1 preview endpoints on October 22, 2026 on the Gemini API (HTTP 404). Select Omni 1.2 Flash above for active video generation."
+                        )
+                    }
+
                     if (vRes != null) {
                         Spacer(Modifier.height(10.dp))
                         DiagnosticResultBox(
-                            ok = vRes.ok,
+                            ok = vRes.ok && !vRes.isRetiredModel,
                             title = if (vRes.ok) {
-                                "Veo Reachable (HTTP ${vRes.httpCode ?: 200}, ${vRes.latencyMs}ms)"
+                                "Endpoint Reachable (HTTP ${vRes.httpCode ?: 200}, ${vRes.latencyMs}ms)"
                             } else {
-                                "Veo Check Failed${vRes.httpCode?.let { " (HTTP $it)" } ?: ""}"
+                                "Endpoint Check Failed${vRes.httpCode?.let { " (HTTP $it)" } ?: ""}"
                             },
                             detail = vRes.message
                         )
                     }
 
+                    if (tcRes != null) {
+                        Spacer(Modifier.height(10.dp))
+                        DiagnosticResultBox(
+                            ok = tcRes.ok,
+                            title = if (tcRes.ok) {
+                                "Real Test Clip Verified (${tcRes.modelId})"
+                            } else {
+                                "Real Test Clip Failed${tcRes.httpCode?.let { " (HTTP $it)" } ?: ""}"
+                            },
+                            detail = tcRes.message
+                        )
+                        if (tcRes.ok && tcRes.filePath.isNotBlank() && java.io.File(tcRes.filePath).exists()) {
+                            Spacer(Modifier.height(10.dp))
+                            VideoPlayerCard(
+                                videoPath = tcRes.filePath,
+                                aspectRatioValue = 16f / 9f,
+                                badgeText = "TEST · ${tcRes.width}x${tcRes.height} · ${String.format("%.1f", tcRes.durationMs / 1000.0)}s"
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    OutlinedButton(
                         onClick = onTestVeo,
-                        enabled = !apiState.isTestingVeo,
+                        enabled = !apiState.isTestingVeo && !apiState.isTestingVeoClip,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianBg),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("test_veo_connection_button")
                     ) {
                         if (apiState.isTestingVeo) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ObsidianBg)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ElectricCyan)
                             Spacer(Modifier.width(8.dp))
-                            Text("Testing Veo Endpoint…")
+                            Text("Checking Endpoint Metadata…")
                         } else {
                             Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Test Veo API Connection", fontWeight = FontWeight.Bold)
+                            Text("1. Check Model Metadata")
                         }
                     }
+
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onTestVeoClip,
+                        enabled = !apiState.isTestingVeoClip && !apiState.isTestingVeo,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianBg),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("test_real_video_clip_button")
+                    ) {
+                        if (apiState.isTestingVeoClip) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ObsidianBg)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Generating 1 Real Test Clip (4s · 720p)…")
+                        } else {
+                            Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("2. Test Real Video Clip (4s · 720p)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Always verify 1 short clip succeeds before generating an 8-scene 60s movie. Reports exact HTTP code and raw Google API error if rejected.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -494,9 +558,9 @@ fun ApiSettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     SetupStep("2", "Production App Check", "Release builds use the provisioned reCAPTCHA Enterprise key automatically (never debug tokens). For Play Store distribution, you can additionally configure Play Integrity in Firebase Console → App Check.")
                     Spacer(Modifier.height(8.dp))
-                    SetupStep("3", "Enable Veo Billing & Secret", "Attach a billing account to your Gemini API project, enable veo-3.1-generate-preview, and set VEO_API_KEY in AI Studio Secrets. Rebuild after setting the secret.")
+                    SetupStep("3", "Use Active Model & Billed Secret", "Attach a billing account to your Gemini API project, select Omni 1.2 Flash (gemini-omni-1.2-flash) — Google retired veo-3.1-*-preview on Oct 22, 2026 — and set VEO_API_KEY in AI Studio Secrets.")
                     Spacer(Modifier.height(8.dp))
-                    SetupStep("4", "Verify Each Card Independently", "Run Test Token (App Check), Verify Google Auth Token, Test Gemini Connection, and Test Veo API Connection to confirm every integration honestly.")
+                    SetupStep("4", "Verify 1 Short Clip First", "Run Test Real Video Clip (4s · 720p) above to prove billing, quota, polling, and playable MP4 output before running an 8-scene 60s project.")
                 }
             }
         }

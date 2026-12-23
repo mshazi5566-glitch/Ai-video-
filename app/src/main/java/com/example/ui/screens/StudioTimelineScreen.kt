@@ -60,9 +60,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.VeoVideoService
 import com.example.data.model.ProjectStatus
 import com.example.data.model.SceneClip
 import com.example.data.model.SceneStatus
+import com.example.data.model.VeoModelOption
 import com.example.data.model.VideoAspectRatio
 import com.example.data.model.VideoProject
 import com.example.ui.components.VideoPlayerCard
@@ -87,6 +89,7 @@ fun StudioTimelineScreen(
     progress: GenerationProgressState,
     onRetryAllFailed: () -> Unit,
     onRetryScene: (SceneClip, String?) -> Unit,
+    onSwitchProjectModel: (VeoModelOption) -> Unit,
     onStitchExport: () -> Unit,
     onDownloadMp4: () -> Unit,
     onShareMp4: () -> Unit,
@@ -245,7 +248,7 @@ fun StudioTimelineScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "${project.targetDurationSeconds}s · ${project.aspectRatio} · ${project.resolution} · ${project.videoStyle}",
+                                    text = "${project.targetDurationSeconds}s · ${project.aspectRatio} · ${project.resolution} · ${project.videoStyle} · ${project.veoModel}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ElectricCyan
                                 )
@@ -277,6 +280,39 @@ fun StudioTimelineScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        if (VeoVideoService.isRetiredVeoPreviewModel(project.veoModel)) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                color = CoralMuted,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "Retired Model: ${project.veoModel}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CoralAlert
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "Google shut down Veo 3.1 preview endpoints on Oct 22, 2026 on the Gemini API (HTTP 404). Upgrade this project to Omni 1.2 Flash while keeping your story & all ${scenes.size} scenes intact.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Button(
+                                        onClick = { onSwitchProjectModel(VeoModelOption.GEMINI_OMNI_FLASH) },
+                                        enabled = !progress.isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianBg),
+                                        modifier = Modifier.testTag("switch_to_omni_model_button")
+                                    ) {
+                                        Text("Switch to Omni 1.2 Flash", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -682,6 +718,15 @@ private fun SceneClipCard(
             }
         }
 
+        if (scene.operationName.isNotBlank() && status != SceneStatus.COMPLETED) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Saved job ID: ${scene.operationName.take(36)}… (Render Missing will resume it)",
+                style = MaterialTheme.typography.labelSmall,
+                color = ElectricCyan
+            )
+        }
+
         if (scene.errorMessage.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Surface(
@@ -774,11 +819,13 @@ fun ProjectStatusBadge(status: ProjectStatus) {
 
 @Composable
 private fun SceneStatusBadge(status: SceneStatus) {
-    val (bg, fg) = when (status) {
-        SceneStatus.COMPLETED -> EmeraldMuted to EmeraldReady
-        SceneStatus.GENERATING, SceneStatus.DOWNLOADING, SceneStatus.QUEUED -> ElectricCyanMuted to ElectricCyan
-        SceneStatus.FAILED -> CoralMuted to CoralAlert
-        SceneStatus.PLANNED -> StudioSurfaceHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    val (bg, fg, label) = when (status) {
+        SceneStatus.COMPLETED -> Triple(EmeraldMuted, EmeraldReady, "COMPLETED")
+        SceneStatus.GENERATING -> Triple(ElectricCyanMuted, ElectricCyan, "GENERATING")
+        SceneStatus.DOWNLOADING -> Triple(ElectricCyanMuted, ElectricCyan, "PROCESSING")
+        SceneStatus.QUEUED -> Triple(StudioSurfaceHigh, ElectricCyan, "WAITING")
+        SceneStatus.FAILED -> Triple(CoralMuted, CoralAlert, "FAILED")
+        SceneStatus.PLANNED -> Triple(StudioSurfaceHigh, MaterialTheme.colorScheme.onSurfaceVariant, "WAITING")
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -791,6 +838,6 @@ private fun SceneStatusBadge(status: SceneStatus) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(text = status.name, style = MaterialTheme.typography.labelSmall, color = fg)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = fg)
     }
 }

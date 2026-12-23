@@ -77,9 +77,35 @@ enum class TargetDuration(val seconds: Int, val label: String, val subtitle: Str
     ONE_TWENTY(120, "120s", "2 min", false)
 }
 
-enum class VeoModelOption(val modelId: String, val displayName: String, val hint: String) {
-    VEO_3_1("veo-3.1-generate-preview", "Veo 3.1", "Best quality · 1080p · native audio"),
-    VEO_3_1_FAST("veo-3.1-fast-generate-preview", "Veo 3.1 Fast", "Faster multi-scene drafts")
+enum class VeoModelOption(
+    val modelId: String,
+    val displayName: String,
+    val hint: String,
+    val isInteractionsApi: Boolean = false
+) {
+    GEMINI_OMNI_FLASH(
+        modelId = "gemini-omni-1.2-flash",
+        displayName = "Omni 1.2 Flash",
+        hint = "Active · Gemini API · native audio · 3–15s",
+        isInteractionsApi = true
+    ),
+    VEO_3_1(
+        modelId = "veo-3.1-generate-preview",
+        displayName = "Veo 3.1 (Legacy)",
+        hint = "Retired Oct 2026 on Gemini API",
+        isInteractionsApi = false
+    ),
+    VEO_3_1_FAST(
+        modelId = "veo-3.1-fast-generate-preview",
+        displayName = "Veo 3.1 Fast (Legacy)",
+        hint = "Retired Oct 2026 on Gemini API",
+        isInteractionsApi = false
+    );
+
+    companion object {
+        fun fromModelId(raw: String): VeoModelOption =
+            entries.firstOrNull { it.modelId == raw } ?: GEMINI_OMNI_FLASH
+    }
 }
 
 enum class VoicePreset(val label: String, val directive: String) {
@@ -224,7 +250,7 @@ data class VideoProject(
     val sfxEnabled: Boolean = true,
     val musicStyle: String = MusicStyle.CINEMATIC_SCORE.label,
     val voiceSetting: String = VoicePreset.NATURAL.label,
-    val veoModel: String = VeoModelOption.VEO_3_1.modelId,
+    val veoModel: String = VeoModelOption.GEMINI_OMNI_FLASH.modelId,
     val characterBible: String = "",
     val characterProfilesSummary: String = "",
     val sceneContinuityBible: String = "",

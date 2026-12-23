@@ -10,7 +10,9 @@ import com.example.data.ai.GeminiPingResult
 import com.example.data.ai.GeminiStoryPlanner
 import com.example.data.ai.VeoConnectionTestResult
 import com.example.data.ai.VeoHttpException
+import com.example.data.ai.VeoNotConfiguredException
 import com.example.data.ai.VeoReferencePayload
+import com.example.data.ai.VeoTestClipResult
 import com.example.data.ai.VeoVideoService
 import com.example.data.firebase.AccountRepository
 import com.example.data.firebase.AppCheckProbeResult
@@ -89,7 +91,7 @@ data class CreatorFormState(
     val musicStyle: MusicStyle = MusicStyle.CINEMATIC_SCORE,
     val voicePreset: VoicePreset = VoicePreset.NATURAL,
     val voiceSetting: String = VoicePreset.NATURAL.directive,
-    val veoModel: VeoModelOption = VeoModelOption.VEO_3_1,
+    val veoModel: VeoModelOption = VeoModelOption.GEMINI_OMNI_FLASH,
     val referenceImages: List<ReferenceImageItem> = emptyList(),
     val characterProfiles: List<CharacterProfile> = emptyList()
 ) {
@@ -116,10 +118,12 @@ data class GenerationProgressState(
 data class ApiDiagnosticsState(
     val isTestingGemini: Boolean = false,
     val isTestingVeo: Boolean = false,
+    val isTestingVeoClip: Boolean = false,
     val isTestingAppCheck: Boolean = false,
     val isTestingAuth: Boolean = false,
     val geminiResult: GeminiPingResult? = null,
     val veoResult: VeoConnectionTestResult? = null,
+    val veoTestClipResult: VeoTestClipResult? = null,
     val appCheckResult: AppCheckProbeResult? = null,
     val authResult: AuthProbeResult? = null,
     val appCheckActionNotice: String? = null,
@@ -602,6 +606,51 @@ class StudioViewModel(
         }
     }
 
+    /**
+     * Generates ONE minimal real test clip (4s / 720p) before committing to an 8-scene 60s project.
+     */
+    fun testRealVeoClip() {
+        if (_apiState.value.isTestingVeoClip) return
+        viewModelScope.launch {
+            _apiState.update { it.copy(isTestingVeoClip = true, veoTestClipResult = null) }
+            val modelId = _formState.value.veoModel.modelId
+            val diagDir = File(appContext.filesDir, "diagnostics").apply { mkdirs() }
+            val result = veoService.testRealClipGeneration(modelId = modelId, outputDir = diagDir)
+            _apiState.update { state ->
+                state.copy(
+                    isTestingVeoClip = false,
+                    veoTestClipResult = result,
+                    stats = state.stats.copy(
+                        clipsAttempted = state.stats.clipsAttempted + 1,
+                        clipsSucceeded = state.stats.clipsSucceeded + if (result.ok) 1 else 0,
+                        clipsFailed = state.stats.clipsFailed + if (result.ok) 0 else 1,
+                        rateLimitHits = state.stats.rateLimitHits + if (result.httpCode == 429) 1 else 0,
+                        billingOrAuthErrors = state.stats.billingOrAuthErrors + if (result.httpCode == 401 || result.httpCode == 403) 1 else 0
+                    )
+                )
+            }
+        }
+    }
+
+    fun switchActiveProjectModel(model: VeoModelOption) {
+        val project = activeProject.value ?: return
+        viewModelScope.launch {
+            repository.updateProjectModel(project.id, model.modelId).onSuccess {
+                _formState.update { it.copy(veoModel = model) }
+                _progressState.update {
+                    it.copy(
+                        errorBanner = null,
+                        statusNotice = "Switched project model to ${model.displayName} (${model.modelId}). Your story and scenes are kept — tap Render Missing to continue."
+                    )
+                }
+            }.onFailure { err ->
+                _progressState.update {
+                    it.copy(errorBanner = "Could not switch project model: ${err.localizedMessage}")
+                }
+            }
+        }
+    }
+
     fun openProject(projectId: String) {
         _activeProjectId.value = projectId
         _selectedTab.value = StudioTab.TIMELINE
@@ -862,7 +911,7 @@ class StudioViewModel(
 
             recordAttempt()
             val result = veoService.generateClip(
-                modelId = project.veoModel.ifBlank { VeoModelOption.VEO_3_1.modelId },
+                modelId = project.veoModel.ifBlank { VeoModelOption.GEMINI_OMNI_FLASH.modelId },
                 prompt = buildFinalVeoPrompt(effectiveScene, project),
                 aspectRatio = VideoAspectRatio.fromLabel(project.aspectRatio),
                 resolution = VideoResolution.fromLabel(project.resolution),
@@ -871,10 +920,13 @@ class StudioViewModel(
                 outputFile = outFile,
                 lastFrameOutputFile = lastFrameFile,
                 existingOperationName = effectiveScene.operationName.takeIf { it.isNotBlank() },
-                onStatusUpdate = { msg, opName ->
-                    if (!opName.isNullOrBlank()) {
-                        repository.updateScene(project.id, scene.id, operationName = opName)
-                    }
+                onStatusUpdate = { stage, msg, opName ->
+                    repository.updateScene(
+                        projectId = project.id,
+                        sceneId = scene.id,
+                        status = stage,
+                        operationName = opName
+                    )
                     _progressState.update { it.copy(detailLabel = "Scene ${scene.sceneIndex + 1}: $msg") }
                 }
             )
@@ -893,7 +945,7 @@ class StudioViewModel(
                         errorMessage = ""
                     )
                     val completedNow = activeScenes.value.count {
-                        it.id == scene.id || it.status == SceneStatus.COMPLETED.name
+                        it.id == scene.id || (it.status == SceneStatus.COMPLETED.name && it.localVideoPath.isNotBlank() && File(it.localVideoPath).exists())
                     }
                     repository.updateProjectStatus(
                         projectId = project.id,
@@ -913,11 +965,13 @@ class StudioViewModel(
                 },
                 onFailure = { err ->
                     recordFailure(err)
+                    val clearExpiredOp = err is VeoHttpException && err.isOperationExpired
                     repository.updateScene(
                         projectId = project.id,
                         sceneId = scene.id,
                         status = SceneStatus.FAILED,
-                        errorMessage = err.localizedMessage ?: "Veo generation failed."
+                        operationName = if (clearExpiredOp) "" else null,
+                        errorMessage = err.localizedMessage ?: "Video generation failed."
                     )
                     _progressState.update {
                         GenerationProgressState(
@@ -955,7 +1009,7 @@ class StudioViewModel(
             val alreadyDone = scenes.size - toRender.size
             renderSceneBatch(
                 projectId = project.id,
-                modelId = project.veoModel.ifBlank { VeoModelOption.VEO_3_1.modelId },
+                modelId = project.veoModel.ifBlank { VeoModelOption.GEMINI_OMNI_FLASH.modelId },
                 aspectRatio = VideoAspectRatio.fromLabel(project.aspectRatio),
                 resolution = VideoResolution.fromLabel(project.resolution),
                 targetDurationSeconds = project.targetDurationSeconds.toInt(),
@@ -963,7 +1017,8 @@ class StudioViewModel(
                 scenesToRender = toRender,
                 allScenesCount = scenes.size,
                 baseRefs = baseRefs,
-                alreadyCompletedCount = alreadyDone
+                alreadyCompletedCount = alreadyDone,
+                isRetryBatch = true
             )
         }
     }
@@ -999,10 +1054,12 @@ class StudioViewModel(
         scenesToRender: List<SceneClip>,
         allScenesCount: Int,
         baseRefs: List<VeoReferencePayload>,
-        alreadyCompletedCount: Int
+        alreadyCompletedCount: Int,
+        isRetryBatch: Boolean = false
     ) {
         var completed = alreadyCompletedCount
         var anyFailed = false
+        var fatalBatchError: Throwable? = null
         var lastFramePayload: VeoReferencePayload? = null
         val projectSnapshot = activeProject.value
 
@@ -1020,10 +1077,19 @@ class StudioViewModel(
                 )
             }
 
-            // Combine up to 2 character/scene refs + previous scene's extracted last frame for visual continuity!
+            // Combine up to 2 character/scene refs + previous scene's saved last frame for visual continuity!
+            val prevSavedFramePayload = lastFramePayload ?: if (isRetryBatch && scene.sceneIndex > 0L) {
+                val diskFrame = File(videoEditor.projectDirectory(projectId), "scene_${scene.sceneIndex - 1}_lastframe.jpg")
+                if (diskFrame.exists()) {
+                    imageManager.encodeBase64FromFile(diskFrame.absolutePath)?.let { b64 ->
+                        VeoReferencePayload("image/jpeg", b64)
+                    }
+                } else null
+            } else null
+
             val refsForClip = buildList {
-                addAll(baseRefs.take(if (lastFramePayload != null) 2 else 3))
-                if (lastFramePayload != null) add(lastFramePayload!!)
+                addAll(baseRefs.take(if (prevSavedFramePayload != null) 2 else 3))
+                if (prevSavedFramePayload != null) add(prevSavedFramePayload)
             }
 
             val outFile = File(videoEditor.projectDirectory(projectId), "scene_${scene.sceneIndex}.mp4")
@@ -1033,6 +1099,7 @@ class StudioViewModel(
             var attemptNumber = (scene.attemptCount + 1).toInt()
             var succeeded = false
             var lastError: Throwable? = null
+            var activeOpName: String? = scene.operationName.takeIf { it.isNotBlank() }
 
             // Up to 2 tries (1 automatic retry on transient HTTP 429/500/502/503/504 errors).
             for (tryIdx in 0..1) {
@@ -1063,10 +1130,17 @@ class StudioViewModel(
                     referencePayloads = refsForClip,
                     outputFile = outFile,
                     lastFrameOutputFile = lastFrameFile,
-                    onStatusUpdate = { msg, opName ->
+                    existingOperationName = activeOpName,
+                    onStatusUpdate = { stage, msg, opName ->
                         if (!opName.isNullOrBlank()) {
-                            repository.updateScene(projectId, scene.id, operationName = opName)
+                            activeOpName = opName
                         }
+                        repository.updateScene(
+                            projectId = projectId,
+                            sceneId = scene.id,
+                            status = stage,
+                            operationName = opName
+                        )
                         _progressState.update {
                             it.copy(detailLabel = "Clip ${offset + 1}/${scenesToRender.size} · $msg")
                         }
@@ -1093,7 +1167,6 @@ class StudioViewModel(
                         status = ProjectStatus.GENERATING,
                         completedSceneCount = completed
                     )
-                    // Prepare last frame for next scene continuity
                     lastFramePayload = clip.lastFrameFile?.let { file ->
                         imageManager.encodeBase64FromFile(file.absolutePath)?.let { b64 ->
                             VeoReferencePayload("image/jpeg", b64)
@@ -1104,6 +1177,11 @@ class StudioViewModel(
                     val err = res.exceptionOrNull()
                     lastError = err
                     if (err != null) recordFailure(err)
+                    if (err is VeoHttpException && err.isOperationExpired) {
+                        // Clear expired op ID so the next retry submits cleanly instead of looping on 404.
+                        activeOpName = null
+                        repository.updateScene(projectId, scene.id, operationName = "")
+                    }
                     val shouldRetry = err is VeoHttpException && err.isTransient
                     if (!shouldRetry) break
                 }
@@ -1118,7 +1196,42 @@ class StudioViewModel(
                     status = SceneStatus.FAILED,
                     errorMessage = lastError?.localizedMessage ?: "Clip rendering failed."
                 )
+
+                // Stop immediately on fatal project-wide errors (key missing, 400 invalid payload, 401/403 auth/billing, 404 retired model)
+                // so remaining scenes aren't needlessly burned into FAILED; all saved prompts & completed clips stay intact!
+                val isFatal = lastError is VeoNotConfiguredException ||
+                    (lastError is VeoHttpException && lastError.isFatalBatchError)
+                if (isFatal) {
+                    fatalBatchError = lastError
+                    val remainingScenes = scenesToRender.drop(offset + 1)
+                    remainingScenes.forEach { pending ->
+                        repository.updateScene(
+                            projectId = projectId,
+                            sceneId = pending.id,
+                            status = SceneStatus.QUEUED,
+                            errorMessage = ""
+                        )
+                    }
+                    break
+                }
             }
+        }
+
+        if (fatalBatchError != null) {
+            val errMsg = fatalBatchError.localizedMessage ?: "Video API returned a configuration or account error."
+            repository.updateProjectStatus(
+                projectId = projectId,
+                status = if (completed > 0) ProjectStatus.PARTIAL_FAILED else ProjectStatus.FAILED,
+                completedSceneCount = completed,
+                errorMessage = "Paused after Scene failed: $errMsg"
+            )
+            _progressState.update {
+                GenerationProgressState(
+                    isBusy = false,
+                    errorBanner = "Stopped early ($completed/$allScenesCount completed) to prevent repeated failed calls: $errMsg"
+                )
+            }
+            return
         }
 
         if (anyFailed || completed < allScenesCount) {
@@ -1126,7 +1239,7 @@ class StudioViewModel(
                 projectId = projectId,
                 status = if (completed > 0) ProjectStatus.PARTIAL_FAILED else ProjectStatus.FAILED,
                 completedSceneCount = completed,
-                errorMessage = "One or more scenes failed. Tap Render Missing to retry remaining clips."
+                errorMessage = "One or more scenes failed. Tap Render Missing to resume pending jobs or retry missing clips."
             )
             _progressState.update {
                 GenerationProgressState(

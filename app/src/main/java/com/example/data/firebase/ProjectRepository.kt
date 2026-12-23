@@ -231,6 +231,26 @@ class ProjectRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateProjectModel(projectId: String, modelId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/$projectId"
+        return try {
+            val uid = requireUserId()
+            docPath = "users/$uid/projects/$projectId"
+            projectsCollection(uid).document(projectId).update(
+                mapOf(
+                    "veoModel" to modelId.trim().take(100),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateScene(
         projectId: String,
         sceneId: String,

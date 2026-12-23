@@ -247,7 +247,8 @@ class GeminiStoryPlanner {
                 }
                 appendLine()
                 appendLine("CRITICAL CONTINUITY RULES:")
-                appendLine("1. Create an exact characterBible detailing face, age, hair, body shape, clothing colors, props, and consistent voice profile for every recurring character.")
+                appendLine("1. Create an exact characterBible detailing face, species/age, hair/fur/feathers, body shape, clothing or coat colors, props, EXACT QUANTITY/COUNT (e.g., if the prompt says 'one golden lion, one deer, one white rabbit, one brown monkey, four colourful birds', list EVERY single one with its exact count), and consistent voice profile.")
+                appendLine("   NEVER omit, replace, merge, or change the count of any character, animal, or key object mentioned in USER PROMPT.")
                 if (characterBitmaps.isNotEmpty()) {
                     appendLine("   Inspect the attached CHARACTER REFERENCE IMAGES carefully and lock their exact appearance, clothes, and colors into characterBible. Prioritize these uploaded appearances over invented details.")
                 }
@@ -256,7 +257,7 @@ class GeminiStoryPlanner {
                 }
                 appendLine("2. Generate EXACTLY ${slots.size} scenes matching these clip slots in order:")
                 appendLine(slotSpec)
-                appendLine("3. Each scene's visualPrompt is sent independently to Google Veo 3.1, so EVERY visualPrompt MUST explicitly re-state the recurring character's physical appearance, exact clothing, colors, environment, lighting, and ${videoStyle.label} style so characters never morph between clips.")
+                appendLine("3. Each scene's visualPrompt is sent independently to the video model, so EVERY visualPrompt MUST explicitly re-state the exact participating characters/animals, their EXACT count, physical appearance, clothing/colors, environment, lighting, and ${videoStyle.label} style so characters never morph, duplicate, or disappear between clips.")
                 appendLine("4. Build a complete beginning, rising action, climax, and satisfying resolution across the ${slots.size} scenes with seamless spatial and motion continuity from the end of scene N into the start of scene N+1.")
                 appendLine("5. Keep each scene's dialogueScript short enough to speak naturally inside its clip duration, and set voiceProfile consistently per speaker.")
             }
