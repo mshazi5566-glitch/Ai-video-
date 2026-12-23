@@ -57,7 +57,9 @@ private fun AppRoot() {
         key(user.uid) {
             StudioApp(
                 currentUserId = user.uid,
-                userEmail = user.email
+                userDisplayName = user.displayName,
+                userEmail = user.email,
+                userPhotoUrl = user.photoUrl?.toString()
             )
         }
     }

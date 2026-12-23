@@ -14,6 +14,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'mshazi5566@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    match /{path=**}/credit_transactions/{txId} {
+      allow get, list: if isAdmin();
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -26,12 +36,49 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function getStarterGrant() {
+      return exists(/databases/$(database)/documents/config/credits_policy)
+        ? get(/databases/$(database)/documents/config/credits_policy).data.starterCredits
+        : 100;
+    }
+
     function isValidProjectStatus(status) {
       return status in ['DRAFT', 'PLANNING', 'GENERATING', 'STITCHING', 'COMPLETED', 'PARTIAL_FAILED', 'FAILED'];
     }
 
     function isValidSceneStatus(status) {
       return status in ['PLANNED', 'QUEUED', 'GENERATING', 'DOWNLOADING', 'COMPLETED', 'FAILED'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() <= 120 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.role in ['user', 'admin'] &&
+             data.credits is int && data.credits >= 0 && data.credits <= 1000000 &&
+             data.lifetimeGrantedCredits is int && data.lifetimeGrantedCredits >= 0 && data.lifetimeGrantedCredits <= 1000000 &&
+             data.totalCreditsSpent is int && data.totalCreditsSpent >= 0 && data.totalCreditsSpent <= 1000000 &&
+             data.completedVideosCount is int && data.completedVideosCount >= 0 && data.completedVideosCount <= 100000 &&
+             data.downloadCount is int && data.downloadCount >= 0 && data.downloadCount <= 100000 &&
+             data.unlimitedEligible is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('lastSignInAt' in data) || (data.lastSignInAt is timestamp && data.lastSignInAt <= request.time));
+    }
+
+    function isValidCreditsPolicy(data) {
+      return data.unlimitedCreditsMode is bool &&
+             data.unlimitedAppliesToAll is bool &&
+             data.starterCredits is int && data.starterCredits >= 0 && data.starterCredits <= 10000 &&
+             data.freeTierEnabled is bool &&
+             data.emergencyShutdown is bool &&
+             data.spendingLimitUsd is number && data.spendingLimitUsd >= 0 && data.spendingLimitUsd <= 100000 &&
+             data.estimatedSpendUsd is number && data.estimatedSpendUsd >= 0 && data.estimatedSpendUsd <= 1000000 &&
+             (!('totalOwnerFundedRuns' in data) || (data.totalOwnerFundedRuns is int && data.totalOwnerFundedRuns >= 0)) &&
+             (!('totalCreditsGrantedByAdmin' in data) || (data.totalCreditsGrantedByAdmin is int && data.totalCreditsGrantedByAdmin >= 0)) &&
+             (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 200)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidVideoProject(data, userId) {
@@ -94,84 +141,223 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    match /users/{userId}/projects/{projectId} {
-      allow get: if isOwner(userId) && isValidId(projectId);
-      allow list: if isOwner(userId);
+    // Global Credits & Unlimited Credits Mode Policy
+    // Signed-in users can read policy to check status & cost; ONLY verified admin can write.
+    match /config/credits_policy {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+                               incoming().keys().hasAll([
+                                 'unlimitedCreditsMode', 'unlimitedAppliesToAll', 'starterCredits',
+                                 'freeTierEnabled', 'emergencyShutdown', 'spendingLimitUsd',
+                                 'estimatedSpendUsd', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'unlimitedCreditsMode', 'unlimitedAppliesToAll', 'starterCredits',
+                                 'freeTierEnabled', 'emergencyShutdown', 'spendingLimitUsd',
+                                 'estimatedSpendUsd', 'totalOwnerFundedRuns', 'totalCreditsGrantedByAdmin',
+                                 'updatedByEmail', 'updatedAt'
+                               ]) &&
+                               isValidCreditsPolicy(incoming());
+      allow delete: if false;
+    }
 
+    // User Profiles & Zero-Trust Credit Balances
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      // New user signup: strictly enforces server-configured starter grant, non-admin role,
+      // and zero prior spend. Users CANNOT pick their own starter balance or self-grant unlimited.
       allow create: if isOwner(userId) &&
-                       isValidId(projectId) &&
+                       isValidId(userId) &&
                        incoming().keys().hasAll([
-                         'userId', 'title', 'prompt', 'targetDurationSeconds', 'aspectRatio',
-                         'resolution', 'videoStyle', 'audioEnabled', 'musicEnabled', 'voiceSetting',
-                         'veoModel', 'characterBible', 'sceneContinuityBible', 'status',
-                         'sceneCount', 'completedSceneCount', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
-                         'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
-                         'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
-                         'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
-                         'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
-                         'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
-                         'sourceResolution', 'exportedResolutionLabel', 'errorMessage',
+                         'userId', 'email', 'displayName', 'role', 'credits',
+                         'lifetimeGrantedCredits', 'totalCreditsSpent',
+                         'completedVideosCount', 'downloadCount', 'unlimitedEligible',
                          'createdAt', 'updatedAt'
                        ]) &&
-                       isValidVideoProject(incoming(), userId);
+                       incoming().keys().hasOnly([
+                         'userId', 'email', 'displayName', 'photoUrl', 'role', 'credits',
+                         'lifetimeGrantedCredits', 'totalCreditsSpent',
+                         'completedVideosCount', 'downloadCount', 'unlimitedEligible',
+                         'createdAt', 'updatedAt', 'lastSignInAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().role == (isAdmin() ? 'admin' : 'user') &&
+                       incoming().credits == getStarterGrant() &&
+                       incoming().lifetimeGrantedCredits == getStarterGrant() &&
+                       incoming().totalCreditsSpent == 0 &&
+                       incoming().completedVideosCount == 0 &&
+                       incoming().downloadCount == 0 &&
+                       incoming().unlimitedEligible == false;
 
-      allow update: if isOwner(userId) &&
-                       isValidId(projectId) &&
-                       isValidVideoProject(incoming(), userId) &&
+      // Owner updates: can update display metadata, counters (+1), or STRICTLY deduct credits
+      // matching a real video generation cost (never increase balance or alter role/unlimitedEligible!).
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
-                         'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
-                         'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
-                         'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
-                         'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
-                         'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
-                         'sourceResolution', 'exportedResolutionLabel', 'errorMessage', 'updatedAt'
-                       ]);
+                       (
+                         (
+                           isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().unlimitedEligible == existing().unlimitedEligible &&
+                           incoming().lifetimeGrantedCredits == existing().lifetimeGrantedCredits &&
+                           incoming().email == existing().email &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'photoUrl', 'credits', 'totalCreditsSpent',
+                             'completedVideosCount', 'downloadCount', 'updatedAt', 'lastSignInAt'
+                           ]) &&
+                           (
+                             (incoming().credits == existing().credits && incoming().totalCreditsSpent == existing().totalCreditsSpent) ||
+                             (
+                               (existing().credits - incoming().credits) in [10, 25, 50, 75, 100] &&
+                               (incoming().totalCreditsSpent - existing().totalCreditsSpent) == (existing().credits - incoming().credits)
+                             )
+                           ) &&
+                           incoming().completedVideosCount >= existing().completedVideosCount &&
+                           incoming().completedVideosCount <= existing().completedVideosCount + 1 &&
+                           incoming().downloadCount >= existing().downloadCount &&
+                           incoming().downloadCount <= existing().downloadCount + 1
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'credits', 'lifetimeGrantedCredits', 'unlimitedEligible', 'role', 'updatedAt'
+                           ])
+                         )
+                       );
 
-      allow delete: if isOwner(userId) && isValidId(projectId);
+      allow delete: if false;
 
-      match /scenes/{sceneId} {
-        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
-        allow list: if isOwner(userId) && isValidId(projectId);
+      // Credit Audit Ledger: users can read own ledger and log valid deductions/unlimited runs;
+      // ONLY admin can issue OWNER_BONUS, REFUND, or STARTER_GRANT ledger entries.
+      match /credit_transactions/{txId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(txId) &&
+                         incoming().keys().hasAll(['userId', 'type', 'amount', 'balanceAfter', 'description', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'type', 'amount', 'balanceAfter', 'description', 'projectId', 'durationSeconds', 'estimatedCostUsd', 'createdAt']) &&
+                         incoming().userId == userId &&
+                         incoming().description is string && incoming().description.size() >= 1 && incoming().description.size() <= 240 &&
+                         incoming().balanceAfter is int && incoming().balanceAfter >= 0 && incoming().balanceAfter <= 1000000 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         (!('projectId' in incoming()) || (incoming().projectId is string && incoming().projectId.size() <= 128)) &&
+                         (!('durationSeconds' in incoming()) || (incoming().durationSeconds is int && incoming().durationSeconds >= 0 && incoming().durationSeconds <= 120)) &&
+                         (!('estimatedCostUsd' in incoming()) || (incoming().estimatedCostUsd is number && incoming().estimatedCostUsd >= 0 && incoming().estimatedCostUsd <= 1000)) &&
+                         (
+                           (
+                             isOwner(userId) &&
+                             (
+                               (incoming().type == 'VIDEO_CHARGE' && incoming().amount in [-10, -25, -50, -75, -100]) ||
+                               (incoming().type == 'UNLIMITED_RUN' && incoming().amount == 0)
+                             )
+                           ) ||
+                           (
+                             isAdmin() &&
+                             incoming().type in ['OWNER_BONUS', 'REFUND', 'STARTER_GRANT'] &&
+                             incoming().amount is int && incoming().amount >= 0 && incoming().amount <= 100000
+                           )
+                         );
+        allow update, delete: if false;
+      }
+
+      // Download History: owner logs each saved MP4 export.
+      match /downloads/{downloadId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(downloadId) &&
+                         incoming().keys().hasAll(['userId', 'projectId', 'projectTitle', 'resolutionLabel', 'durationMs', 'savedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'projectId', 'projectTitle', 'resolutionLabel', 'durationMs', 'savedAt']) &&
+                         incoming().userId == userId &&
+                         incoming().projectId is string && incoming().projectId.size() >= 1 && incoming().projectId.size() <= 128 &&
+                         incoming().projectTitle is string && incoming().projectTitle.size() >= 1 && incoming().projectTitle.size() <= 120 &&
+                         incoming().resolutionLabel is string && incoming().resolutionLabel.size() <= 140 &&
+                         incoming().durationMs is int && incoming().durationMs >= 0 && incoming().durationMs <= 200000 &&
+                         incoming().savedAt is timestamp && incoming().savedAt <= request.time;
+        allow delete: if isOwner(userId) && isValidId(downloadId);
+        allow update: if false;
+      }
+
+      match /projects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow list: if isOwner(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(projectId) &&
-                         isValidId(sceneId) &&
                          incoming().keys().hasAll([
-                           'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
-                           'cameraMotion', 'lightingNote', 'dialogueScript', 'audioCue',
-                           'clipDurationSeconds', 'trimEndMs', 'transitionType', 'status',
-                           'createdAt', 'updatedAt'
+                           'userId', 'title', 'prompt', 'targetDurationSeconds', 'aspectRatio',
+                           'resolution', 'videoStyle', 'audioEnabled', 'musicEnabled', 'voiceSetting',
+                           'veoModel', 'characterBible', 'sceneContinuityBible', 'status',
+                           'sceneCount', 'completedSceneCount', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
-                           'cameraMotion', 'lightingNote', 'dialogueScript', 'voiceProfile',
-                           'audioCue', 'clipDurationSeconds', 'trimEndMs', 'transitionType',
-                           'status', 'operationName', 'localVideoPath', 'lastFramePath',
-                           'actualDurationMs', 'attemptCount', 'errorMessage', 'createdAt', 'updatedAt'
+                           'userId', 'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
+                           'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
+                           'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
+                           'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
+                           'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
+                           'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
+                           'sourceResolution', 'exportedResolutionLabel', 'errorMessage',
+                           'createdAt', 'updatedAt'
                          ]) &&
-                         isValidSceneClip(incoming(), userId, projectId);
+                         isValidVideoProject(incoming(), userId);
 
         allow update: if isOwner(userId) &&
                          isValidId(projectId) &&
-                         isValidId(sceneId) &&
-                         isValidSceneClip(incoming(), userId, projectId) &&
+                         isValidVideoProject(incoming(), userId) &&
                          incoming().userId == existing().userId &&
-                         incoming().projectId == existing().projectId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'visualPrompt', 'cameraMotion', 'lightingNote',
-                           'dialogueScript', 'voiceProfile', 'audioCue', 'clipDurationSeconds',
-                           'trimEndMs', 'transitionType', 'status', 'operationName', 'localVideoPath',
-                           'lastFramePath', 'actualDurationMs', 'attemptCount', 'errorMessage', 'updatedAt'
+                           'title', 'prompt', 'storyArcSummary', 'targetDurationSeconds',
+                           'aspectRatio', 'resolution', 'videoStyle', 'audioEnabled', 'dialogueEnabled',
+                           'musicEnabled', 'sfxEnabled', 'musicStyle', 'voiceSetting', 'veoModel',
+                           'characterBible', 'characterProfilesSummary', 'sceneContinuityBible', 'status',
+                           'sceneCount', 'completedSceneCount', 'referenceCount', 'characterRefCount',
+                           'exportedVideoPath', 'exportedDurationMs', 'exportedWidth', 'exportedHeight',
+                           'sourceResolution', 'exportedResolutionLabel', 'errorMessage', 'updatedAt'
                          ]);
 
-        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
+        allow delete: if isOwner(userId) && isValidId(projectId);
+
+        match /scenes/{sceneId} {
+          allow get: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
+          allow list: if isOwner(userId) && isValidId(projectId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(projectId) &&
+                           isValidId(sceneId) &&
+                           incoming().keys().hasAll([
+                             'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
+                             'cameraMotion', 'lightingNote', 'dialogueScript', 'audioCue',
+                             'clipDurationSeconds', 'trimEndMs', 'transitionType', 'status',
+                             'createdAt', 'updatedAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'userId', 'projectId', 'sceneIndex', 'title', 'visualPrompt',
+                             'cameraMotion', 'lightingNote', 'dialogueScript', 'voiceProfile',
+                             'audioCue', 'clipDurationSeconds', 'trimEndMs', 'transitionType',
+                             'status', 'operationName', 'localVideoPath', 'lastFramePath',
+                             'actualDurationMs', 'attemptCount', 'errorMessage', 'createdAt', 'updatedAt'
+                           ]) &&
+                           isValidSceneClip(incoming(), userId, projectId);
+
+          allow update: if isOwner(userId) &&
+                           isValidId(projectId) &&
+                           isValidId(sceneId) &&
+                           isValidSceneClip(incoming(), userId, projectId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().projectId == existing().projectId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'visualPrompt', 'cameraMotion', 'lightingNote',
+                             'dialogueScript', 'voiceProfile', 'audioCue', 'clipDurationSeconds',
+                             'trimEndMs', 'transitionType', 'status', 'operationName', 'localVideoPath',
+                             'lastFramePath', 'actualDurationMs', 'attemptCount', 'errorMessage', 'updatedAt'
+                           ]);
+
+          allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(sceneId);
+        }
       }
     }
   }

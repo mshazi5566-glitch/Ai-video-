@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Settings
@@ -63,7 +65,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.util.UnstableApi
 import com.example.data.firebase.ProjectRepository
+import com.example.data.model.CreditPricing
 import com.example.ui.auth.signOutUser
+import com.example.ui.screens.AccountDashboardScreen
 import com.example.ui.screens.ApiSettingsScreen
 import com.example.ui.screens.StudioCreateScreen
 import com.example.ui.screens.StudioHistoryScreen
@@ -71,6 +75,8 @@ import com.example.ui.screens.StudioTimelineScreen
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldMuted
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.EmeraldMuted
+import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioSurface
@@ -82,7 +88,9 @@ import com.example.ui.viewmodel.StudioViewModel
 @Composable
 fun StudioApp(
     currentUserId: String,
-    userEmail: String?
+    userDisplayName: String?,
+    userEmail: String?,
+    userPhotoUrl: String?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -105,9 +113,17 @@ fun StudioApp(
     val formState by viewModel.formState.collectAsStateWithLifecycle()
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
     val apiState by viewModel.apiState.collectAsStateWithLifecycle()
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     val activeProject by viewModel.activeProject.collectAsStateWithLifecycle()
     val activeScenes by viewModel.activeScenes.collectAsStateWithLifecycle()
+
+    val isUnlimitedForUser = accountState.policy.isUnlimitedFor(accountState.profile)
+    val requiredCredits = CreditPricing.costForDuration(formState.targetDuration.seconds)
+    val creditsStatusLabel = accountState.policy.statusFor(accountState.profile, requiredCredits).label
+    val canStartGeneration = !accountState.policy.emergencyShutdown &&
+        !accountState.policy.isBudgetExceeded &&
+        (isUnlimitedForUser || !viewModel.isVeoConfigured || (accountState.profile?.credits ?: 100L) >= requiredCredits)
 
     var showSignOutDialog by remember { mutableStateOf(false) }
 
@@ -143,21 +159,25 @@ fun StudioApp(
                         }
                     },
                     actions = {
-                        if (!userEmail.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(StudioSurface)
-                                    .border(1.dp, StudioBorder, RoundedCornerShape(50))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = userEmail.substringBefore("@"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ElectricCyan
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isUnlimitedForUser) EmeraldMuted else AmberGoldMuted)
+                                .border(
+                                    1.dp,
+                                    if (isUnlimitedForUser) EmeraldReady.copy(alpha = 0.5f) else AmberGold.copy(alpha = 0.45f),
+                                    RoundedCornerShape(50)
                                 )
-                            }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("topbar_credits_badge")
+                        ) {
+                            Text(
+                                text = if (isUnlimitedForUser) "∞ FREE" else "${accountState.profile?.credits ?: 100L} cr",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isUnlimitedForUser) EmeraldReady else AmberGold
+                            )
                         }
+                        Spacer(Modifier.width(6.dp))
                         IconButton(
                             onClick = { showSignOutDialog = true },
                             modifier = Modifier.testTag("sign_out_button")
@@ -245,6 +265,11 @@ fun StudioApp(
                             progress = progressState,
                             isVeoConfigured = viewModel.isVeoConfigured,
                             veoGuidance = viewModel.veoConfigGuidance,
+                            availableCredits = accountState.profile?.credits ?: 100L,
+                            isUnlimitedMode = isUnlimitedForUser,
+                            requiredCredits = requiredCredits,
+                            creditsStatusLabel = creditsStatusLabel,
+                            canStartGeneration = canStartGeneration,
                             onPromptChange = viewModel::updatePrompt,
                             onDurationChange = viewModel::updateDuration,
                             onAspectRatioChange = viewModel::updateAspectRatio,
@@ -302,6 +327,19 @@ fun StudioApp(
                             onTestGemini = viewModel::testGeminiConnection,
                             onTestVeo = viewModel::testVeoConnection
                         )
+
+                        StudioTab.ACCOUNT -> AccountDashboardScreen(
+                            state = accountState,
+                            userDisplayName = userDisplayName,
+                            userEmail = userEmail,
+                            userPhotoUrl = userPhotoUrl,
+                            onOpenProject = viewModel::openProject,
+                            onSignOutClick = { showSignOutDialog = true },
+                            onSavePolicy = viewModel::saveCreditsPolicy,
+                            onGrantBonusCredits = viewModel::grantBonusCredits,
+                            onToggleUserUnlimited = viewModel::toggleUserUnlimitedEligible,
+                            onDismissMessage = viewModel::clearAccountMessages
+                        )
                     }
                 }
             }
@@ -338,4 +376,5 @@ private fun tabIcon(tab: StudioTab, selected: Boolean) = when (tab) {
     StudioTab.TIMELINE -> if (selected) Icons.Rounded.Movie else Icons.Outlined.Movie
     StudioTab.HISTORY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
     StudioTab.API_SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+    StudioTab.ACCOUNT -> if (selected) Icons.Rounded.AccountCircle else Icons.Outlined.AccountCircle
 }

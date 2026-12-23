@@ -291,9 +291,9 @@ fun AuthScreen(
                 Spacer(Modifier.height(24.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FeaturePillRow(Icons.Rounded.AutoAwesome, "Gemini story bible & exact scene timing", AmberGold)
-                    FeaturePillRow(Icons.Rounded.PersonOutline, "Character reference & visual continuity", ElectricCyan)
-                    FeaturePillRow(Icons.Rounded.MovieCreation, "Auto-stitch & trim MP4 export (10s–120s)", MaterialTheme.colorScheme.tertiary)
+                    FeaturePillRow(Icons.Rounded.AutoAwesome, "100 free starter credits on Google sign-in", AmberGold)
+                    FeaturePillRow(Icons.Rounded.PersonOutline, "Gemini planning & character continuity lock", ElectricCyan)
+                    FeaturePillRow(Icons.Rounded.MovieCreation, "60s & 90s films · 1080p MP4 export", MaterialTheme.colorScheme.tertiary)
                 }
 
                 Spacer(Modifier.height(28.dp))

@@ -92,6 +92,7 @@ import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldMuted
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElectricCyanMuted
+import com.example.ui.theme.EmeraldMuted
 import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.StudioBorder
@@ -114,6 +115,11 @@ fun StudioCreateScreen(
     progress: GenerationProgressState,
     isVeoConfigured: Boolean,
     veoGuidance: String,
+    availableCredits: Long,
+    isUnlimitedMode: Boolean,
+    requiredCredits: Long,
+    creditsStatusLabel: String,
+    canStartGeneration: Boolean,
     onPromptChange: (String) -> Unit,
     onDurationChange: (TargetDuration) -> Unit,
     onAspectRatioChange: (VideoAspectRatio) -> Unit,
@@ -841,11 +847,51 @@ fun StudioCreateScreen(
                 }
             }
 
+            // Transparent Credit Cost Preview before Generation
+            item {
+                Surface(
+                    color = if (isUnlimitedMode) EmeraldMuted else StudioSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (isUnlimitedMode) EmeraldReady.copy(alpha = 0.55f) else AmberGold.copy(alpha = 0.4f),
+                            RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isUnlimitedMode) "COST: FREE (Unlimited Mode)" else "COST: $requiredCredits credits",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (isUnlimitedMode) EmeraldReady else AmberGold
+                            )
+                            Text(
+                                text = if (isUnlimitedMode) {
+                                    "0 credits deducted · $creditsStatusLabel"
+                                } else {
+                                    "Available: $availableCredits credits · Gemini planning is FREE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             // Primary Generate Video Button
             item {
                 Button(
                     onClick = onGenerateClick,
-                    enabled = !progress.isBusy,
+                    enabled = !progress.isBusy && canStartGeneration,
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AmberGold,

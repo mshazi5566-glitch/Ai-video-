@@ -279,3 +279,159 @@ test("Upgraded project optional fields reject invalid types and out-of-range val
     projects.doc("proj_bad_sfx").set(validProjectPayload(ALICE_UID, { sfxEnabled: 1 }))
   );
 });
+
+const ADMIN_UID = "owner_admin_001";
+const ADMIN_AUTH_TOKEN = { email: "mshazi5566@gmail.com", email_verified: true };
+
+function validUserProfile(uid, overrides = {}) {
+  const ts = new Date(Date.now() - 5000);
+  return {
+    userId: uid,
+    email: "alice@example.com",
+    displayName: "Alice Creator",
+    photoUrl: "https://example.com/alice.png",
+    role: "user",
+    credits: 100,
+    lifetimeGrantedCredits: 100,
+    totalCreditsSpent: 0,
+    completedVideosCount: 0,
+    downloadCount: 0,
+    unlimitedEligible: false,
+    createdAt: ts,
+    updatedAt: ts,
+    lastSignInAt: ts,
+    ...overrides,
+  };
+}
+
+function validPolicy(overrides = {}) {
+  return {
+    unlimitedCreditsMode: true,
+    unlimitedAppliesToAll: true,
+    starterCredits: 100,
+    freeTierEnabled: true,
+    emergencyShutdown: false,
+    spendingLimitUsd: 50,
+    estimatedSpendUsd: 0,
+    totalOwnerFundedRuns: 0,
+    totalCreditsGrantedByAdmin: 0,
+    updatedByEmail: "mshazi5566@gmail.com",
+    updatedAt: new Date(Date.now() - 1000),
+    ...overrides,
+  };
+}
+
+test("User profile signup enforces starter credits, blocks self-promotion and tampering", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+
+  // Reject inflated starter credits
+  await assertFails(aliceRef.set(validUserProfile(ALICE_UID, { credits: 9999, lifetimeGrantedCredits: 9999 })));
+  // Reject self-granted admin role
+  await assertFails(aliceRef.set(validUserProfile(ALICE_UID, { role: "admin" })));
+  // Reject self-granted unlimited eligibility
+  await assertFails(aliceRef.set(validUserProfile(ALICE_UID, { unlimitedEligible: true })));
+
+  // Valid starter signup succeeds
+  await assertSucceeds(aliceRef.set(validUserProfile(ALICE_UID)));
+
+  // Reject self-increasing credits
+  await assertFails(aliceRef.update({ credits: 200, updatedAt: new Date(Date.now() - 1000) }));
+  // Reject arbitrary deduction mismatching totalCreditsSpent
+  await assertFails(aliceRef.update({ credits: 50, totalCreditsSpent: 0, updatedAt: new Date(Date.now() - 1000) }));
+  // Reject self-enabling unlimitedEligible
+  await assertFails(aliceRef.update({ unlimitedEligible: true, updatedAt: new Date(Date.now() - 1000) }));
+
+  // Valid 60s video credit deduction (-50 credits, +50 totalCreditsSpent) succeeds
+  await assertSucceeds(
+    aliceRef.update({ credits: 50, totalCreditsSpent: 50, updatedAt: new Date(Date.now() - 1000) })
+  );
+
+  // Valid download counter increment (+1) & download record
+  await assertSucceeds(aliceRef.update({ downloadCount: 1, updatedAt: new Date(Date.now() - 1000) }));
+  await assertSucceeds(
+    aliceRef.collection("downloads").doc("dl_1").set({
+      userId: ALICE_UID,
+      projectId: "proj_1",
+      projectTitle: "Neon Chase",
+      resolutionLabel: "Native 1080p Full HD",
+      durationMs: 60000,
+      savedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Regular user can log VIDEO_CHARGE or UNLIMITED_RUN, but CANNOT forge OWNER_BONUS
+  const txCol = aliceRef.collection("credit_transactions");
+  await assertSucceeds(
+    txCol.doc("tx_charge").set({
+      userId: ALICE_UID,
+      type: "VIDEO_CHARGE",
+      amount: -50,
+      balanceAfter: 50,
+      description: "Generated: Neon Chase (60s)",
+      projectId: "proj_1",
+      durationSeconds: 60,
+      estimatedCostUsd: 2.4,
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    txCol.doc("tx_unlimited").set({
+      userId: ALICE_UID,
+      type: "UNLIMITED_RUN",
+      amount: 0,
+      balanceAfter: 50,
+      description: "Unlimited run: Neon Chase (60s)",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    txCol.doc("tx_fake_bonus").set({
+      userId: ALICE_UID,
+      type: "OWNER_BONUS",
+      amount: 500,
+      balanceAfter: 550,
+      description: "Fake bonus",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Only verified admin can modify credits_policy, grant bonus credits, and read all users", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const unverifiedAdminDb = testEnv.authenticatedContext("fake_admin", { email: "mshazi5566@gmail.com", email_verified: false }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, ADMIN_AUTH_TOKEN).firestore();
+
+  // Regular user & unverified email CANNOT modify policy or list users
+  await assertFails(aliceDb.collection("config").doc("credits_policy").set(validPolicy()));
+  await assertFails(unverifiedAdminDb.collection("config").doc("credits_policy").set(validPolicy()));
+  await assertFails(aliceDb.collection("users").get());
+
+  // Verified admin CAN create/update policy
+  await assertSucceeds(adminDb.collection("config").doc("credits_policy").set(validPolicy()));
+  // Regular user CAN read policy
+  await assertSucceeds(aliceDb.collection("config").doc("credits_policy").get());
+
+  // Setup Alice profile & verify admin can grant bonus credits + toggle unlimitedEligible + list users
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserProfile(ALICE_UID)));
+  await assertSucceeds(adminDb.collection("users").get());
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      credits: 200,
+      lifetimeGrantedCredits: 200,
+      unlimitedEligible: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).collection("credit_transactions").doc("tx_admin_bonus").set({
+      userId: ALICE_UID,
+      type: "OWNER_BONUS",
+      amount: 100,
+      balanceAfter: 200,
+      description: "Owner bonus (+100 credits)",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(adminDb.collectionGroup("credit_transactions").get());
+});

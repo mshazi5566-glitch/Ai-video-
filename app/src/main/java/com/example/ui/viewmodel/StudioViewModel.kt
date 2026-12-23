@@ -12,17 +12,25 @@ import com.example.data.ai.VeoConnectionTestResult
 import com.example.data.ai.VeoHttpException
 import com.example.data.ai.VeoReferencePayload
 import com.example.data.ai.VeoVideoService
+import com.example.data.firebase.AccountRepository
+import com.example.data.firebase.ChargeOutcome
 import com.example.data.firebase.ProjectRepository
 import com.example.data.media.ReferenceImageManager
 import com.example.data.media.VideoEditorEngine
 import com.example.data.model.ApiSessionStats
 import com.example.data.model.CharacterProfile
+import com.example.data.model.CreditPricing
+import com.example.data.model.CreditTransaction
+import com.example.data.model.CreditsPolicy
+import com.example.data.model.DownloadRecord
 import com.example.data.model.DurationPlanner
 import com.example.data.model.MusicStyle
 import com.example.data.model.ProjectStatus
 import com.example.data.model.ReferenceImageItem
 import com.example.data.model.SceneClip
 import com.example.data.model.SceneStatus
+import com.example.data.model.UserProfile
+import com.example.ui.screens.AccountDashboardState
 import com.example.data.model.TargetDuration
 import com.example.data.model.VeoModelOption
 import com.example.data.model.VideoAspectRatio
@@ -39,6 +47,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -58,7 +67,8 @@ enum class StudioTab(val label: String) {
     CREATE("Create"),
     TIMELINE("Studio"),
     HISTORY("Projects"),
-    API_SETTINGS("API")
+    API_SETTINGS("API"),
+    ACCOUNT("Account")
 }
 
 data class CreatorFormState(
@@ -111,6 +121,7 @@ data class ApiDiagnosticsState(
 class StudioViewModel(
     private val appContext: Context,
     private val repository: ProjectRepository,
+    private val accountRepository: AccountRepository = AccountRepository(appContext),
     private val storyPlanner: GeminiStoryPlanner = GeminiStoryPlanner(),
     private val veoService: VeoVideoService = VeoVideoService(),
     private val imageManager: ReferenceImageManager = ReferenceImageManager(appContext),
@@ -129,6 +140,8 @@ class StudioViewModel(
     private val _apiState = MutableStateFlow(ApiDiagnosticsState())
     val apiState: StateFlow<ApiDiagnosticsState> = _apiState.asStateFlow()
 
+    private val _accountNotice = MutableStateFlow<Pair<String?, String?>>(null to null)
+
     private val _activeProjectId = MutableStateFlow<String?>(null)
     val activeProjectId: StateFlow<String?> = _activeProjectId.asStateFlow()
 
@@ -137,6 +150,12 @@ class StudioViewModel(
 
     val veoConfigGuidance: String
         get() = veoService.configurationGuidance()
+
+    init {
+        viewModelScope.launch {
+            accountRepository.ensureUserProfile()
+        }
+    }
 
     val projectsState: StateFlow<ProjectsUiState> = repository.observeProjects()
         .map<List<VideoProject>, ProjectsUiState> { ProjectsUiState.Success(it) }
@@ -184,6 +203,120 @@ class StudioViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    private val profileFlow: StateFlow<UserProfile?> = accountRepository.observeProfile()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    private val policyFlow: StateFlow<CreditsPolicy> = accountRepository.observeCreditsPolicy()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(CreditsPolicy())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CreditsPolicy())
+
+    private val txFlow: StateFlow<List<CreditTransaction>> = accountRepository.observeCreditTransactions()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val downloadsFlow: StateFlow<List<DownloadRecord>> = accountRepository.observeDownloads()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val allUsersAdminFlow: StateFlow<List<UserProfile>> = accountRepository.observeAllUsersAdmin()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val globalTxAdminFlow: StateFlow<List<CreditTransaction>> = accountRepository.observeGlobalTransactionsAdmin()
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val accountState: StateFlow<AccountDashboardState> = combine(
+        combine(profileFlow, policyFlow, txFlow, downloadsFlow) { profile, policy, txs, dls ->
+            AccountDashboardState(
+                profile = profile,
+                policy = policy,
+                transactions = txs,
+                downloads = dls,
+                isAdmin = accountRepository.isCurrentUserAdmin()
+            )
+        },
+        projectsState,
+        allUsersAdminFlow,
+        globalTxAdminFlow,
+        _accountNotice
+    ) { base, projState, allUsers, globalTxs, notice ->
+        val completedCount = (projState as? ProjectsUiState.Success)
+            ?.projects
+            ?.count { it.status == ProjectStatus.COMPLETED.name }
+            ?: 0
+        base.copy(
+            completedProjectsCount = completedCount,
+            allUsersAdmin = allUsers,
+            globalTransactionsAdmin = globalTxs,
+            statusBanner = notice.first,
+            errorBanner = notice.second
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = AccountDashboardState(isAdmin = accountRepository.isCurrentUserAdmin())
+    )
+
+    fun clearAccountMessages() {
+        _accountNotice.value = null to null
+    }
+
+    fun saveCreditsPolicy(policy: CreditsPolicy) {
+        viewModelScope.launch {
+            accountRepository.updateCreditsPolicy(policy)
+                .onSuccess {
+                    _accountNotice.value = "Credits policy saved and enforced across all users." to null
+                }
+                .onFailure { err ->
+                    _accountNotice.value = null to (err.localizedMessage ?: "Failed to save policy.")
+                }
+        }
+    }
+
+    fun grantBonusCredits(targetUid: String, amount: Long, note: String) {
+        viewModelScope.launch {
+            accountRepository.grantBonusCredits(targetUid, amount, note)
+                .onSuccess {
+                    _accountNotice.value = "Granted +$amount owner-funded credits." to null
+                }
+                .onFailure { err ->
+                    _accountNotice.value = null to (err.localizedMessage ?: "Could not grant credits.")
+                }
+        }
+    }
+
+    fun toggleUserUnlimitedEligible(targetUid: String, eligible: Boolean) {
+        viewModelScope.launch {
+            accountRepository.setUserUnlimitedEligible(targetUid, eligible)
+                .onSuccess {
+                    _accountNotice.value = (if (eligible) "User marked Unlimited Eligible." else "User set to Standard credits.") to null
+                }
+                .onFailure { err ->
+                    _accountNotice.value = null to (err.localizedMessage ?: "Could not update user eligibility.")
+                }
+        }
+    }
 
     fun selectTab(tab: StudioTab) {
         _selectedTab.value = tab
@@ -394,12 +527,36 @@ class StudioViewModel(
         }
         if (_progressState.value.isBusy) return
 
+        // Pre-flight policy & credit check BEFORE running generation (never charge unexpectedly)
+        val policy = policyFlow.value
+        val profile = profileFlow.value
+        val requiredCost = CreditPricing.costForDuration(form.targetDuration.seconds)
+        if (policy.emergencyShutdown) {
+            _progressState.update {
+                it.copy(errorBanner = "Video generation is temporarily paused by the administrator (Emergency Shutdown).")
+            }
+            return
+        }
+        if (policy.isBudgetExceeded) {
+            _progressState.update {
+                it.copy(errorBanner = "Owner-funded budget limit has been reached. Generation is paused to prevent unexpected cost.")
+            }
+            return
+        }
+        val isUnlimited = policy.isUnlimitedFor(profile)
+        if (veoService.isConfigured() && !isUnlimited && (profile != null && profile.credits < requiredCost)) {
+            _progressState.update {
+                it.copy(errorBanner = "Need $requiredCost credits for a ${form.targetDuration.seconds}s video, you have ${profile.credits}. Open Account to check credits or ask the owner for bonus credits.")
+            }
+            return
+        }
+
         viewModelScope.launch {
             _selectedTab.value = StudioTab.TIMELINE
             _progressState.value = GenerationProgressState(
                 isBusy = true,
                 phaseLabel = "Phase 1/3 · Planning Story & Continuity",
-                detailLabel = "Gemini is writing the script, character bible, and scene plan…",
+                detailLabel = "Gemini is writing the script, character bible, and scene plan (FREE · 0 credits)…",
                 progress = 0.08f
             )
 
@@ -491,11 +648,37 @@ class StudioViewModel(
                 _progressState.update {
                     GenerationProgressState(
                         isBusy = false,
-                        statusNotice = "Story plan & ${plan.scenes.size} scenes created with Gemini and saved! Configure VEO_API_KEY in the API tab / AI Studio Secrets to render Veo 3.1 MP4 clips."
+                        statusNotice = "Story plan & ${plan.scenes.size} scenes created FREE with Gemini (0 credits used). Configure VEO_API_KEY in API settings to render Veo 3.1 MP4 clips."
                     )
                 }
                 return@launch
             }
+
+            // Deduct credits atomically ONLY now that Veo video generation is actually starting.
+            val chargeResult = accountRepository.chargeForVideoGeneration(
+                projectId = projectId,
+                projectTitle = plan.title,
+                durationSeconds = form.targetDuration.seconds
+            )
+            val chargeOutcome = chargeResult.getOrElse { err ->
+                repository.updateProjectStatus(
+                    projectId = projectId,
+                    status = ProjectStatus.PARTIAL_FAILED,
+                    errorMessage = err.localizedMessage ?: "Credits check failed."
+                )
+                _progressState.update {
+                    GenerationProgressState(
+                        isBusy = false,
+                        errorBanner = err.localizedMessage ?: "Unable to start Veo rendering due to credit policy."
+                    )
+                }
+                return@launch
+            }
+            val chargeNotice = when (chargeOutcome) {
+                is ChargeOutcome.UnlimitedRun -> "Unlimited Credits Mode · 0 credits deducted"
+                is ChargeOutcome.Charged -> "${chargeOutcome.creditsDeducted} credits used · ${chargeOutcome.balanceAfter} left"
+            }
+            _progressState.update { it.copy(statusNotice = chargeNotice) }
 
             val baseCharRefs = form.allVeoReferences.mapNotNull { item ->
                 imageManager.encodeBase64ForVeo(item)?.let { b64 ->
@@ -921,6 +1104,7 @@ class StudioViewModel(
                     exportedResolutionLabel = stitched.honestResolutionLabel,
                     errorMessage = ""
                 )
+                accountRepository.incrementCompletedVideosCount()
                 _progressState.update {
                     GenerationProgressState(
                         isBusy = false,
@@ -955,6 +1139,12 @@ class StudioViewModel(
         viewModelScope.launch {
             videoEditor.saveToGallery(file, project.title).fold(
                 onSuccess = {
+                    accountRepository.recordDownload(
+                        projectId = project.id,
+                        projectTitle = project.title,
+                        resolutionLabel = project.exportedResolutionLabel.ifBlank { project.resolution },
+                        durationMs = project.exportedDurationMs
+                    )
                     _progressState.update { it.copy(statusNotice = "Saved MP4 to Movies/VideoCreator on your device!") }
                 },
                 onFailure = { err ->

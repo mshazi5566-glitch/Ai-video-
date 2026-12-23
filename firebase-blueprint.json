@@ -1,5 +1,77 @@
 {
   "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Google-authenticated user account profile with server-protected starter/bonus credit balances and activity counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "email": { "type": "string", "description": "Google account email address." },
+        "displayName": { "type": "string", "description": "Google account display name." },
+        "photoUrl": { "type": "string", "description": "Optional Google avatar URL." },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Account role; regular users can never promote themselves." },
+        "credits": { "type": "integer", "description": "Available free video generation credits." },
+        "lifetimeGrantedCredits": { "type": "integer", "description": "Total starter and owner-funded credits granted." },
+        "totalCreditsSpent": { "type": "integer", "description": "Cumulative credits spent on video generations." },
+        "completedVideosCount": { "type": "integer", "description": "Total completed exported videos." },
+        "downloadCount": { "type": "integer", "description": "Total MP4 downloads saved by user." },
+        "unlimitedEligible": { "type": "boolean", "description": "Admin-controlled eligibility flag for Unlimited Credits Mode." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastSignInAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "credits", "lifetimeGrantedCredits", "totalCreditsSpent", "completedVideosCount", "downloadCount", "unlimitedEligible", "createdAt", "updatedAt"]
+    },
+    "CreditsPolicy": {
+      "title": "CreditsPolicy",
+      "description": "Admin-only global configuration for Unlimited Credits Mode, starter credits, spending limits, and emergency shutdown.",
+      "type": "object",
+      "properties": {
+        "unlimitedCreditsMode": { "type": "boolean" },
+        "unlimitedAppliesToAll": { "type": "boolean" },
+        "starterCredits": { "type": "integer" },
+        "freeTierEnabled": { "type": "boolean" },
+        "emergencyShutdown": { "type": "boolean" },
+        "spendingLimitUsd": { "type": "number" },
+        "estimatedSpendUsd": { "type": "number" },
+        "totalOwnerFundedRuns": { "type": "integer" },
+        "totalCreditsGrantedByAdmin": { "type": "integer" },
+        "updatedByEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["unlimitedCreditsMode", "unlimitedAppliesToAll", "starterCredits", "freeTierEnabled", "emergencyShutdown", "spendingLimitUsd", "estimatedSpendUsd", "updatedAt"]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Immutable audit ledger entry for credit charges, unlimited runs, starter grants, and owner-funded bonuses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["STARTER_GRANT", "VIDEO_CHARGE", "UNLIMITED_RUN", "OWNER_BONUS", "REFUND"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "description": { "type": "string" },
+        "projectId": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "estimatedCostUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amount", "balanceAfter", "description", "createdAt"]
+    },
+    "DownloadRecord": {
+      "title": "DownloadRecord",
+      "description": "History entry written when a user saves an exported MP4 to their device.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "resolutionLabel": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "projectTitle", "resolutionLabel", "durationMs", "savedAt"]
+    },
     "VideoProject": {
       "title": "VideoProject",
       "description": "A multi-scene AI video project created from a single user prompt with story planning, consistency bibles, Veo generation settings, and honest MP4 export metadata.",
@@ -82,6 +154,22 @@
     }
   },
   "firestore": {
+    "/config/credits_policy": {
+      "schema": { "$ref": "#/entities/CreditsPolicy" },
+      "description": "Global credits & Unlimited Credits Mode policy (readable by signed-in users, writable only by verified admin)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, Google identity metadata, and zero-trust credit balance."
+    },
+    "/users/{userId}/credit_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "Immutable credit ledger for user account."
+    },
+    "/users/{userId}/downloads/{downloadId}": {
+      "schema": { "$ref": "#/entities/DownloadRecord" },
+      "description": "User's saved MP4 download history."
+    },
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/VideoProject" },
       "description": "User-isolated collection of AI video projects."
